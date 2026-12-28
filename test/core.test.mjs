@@ -76,6 +76,28 @@ test("discover: auto-discovers multi-target layout cleanly", () => {
   assert.equal(cfg.targetLabel, "Feature");
 });
 
+test("discover: auto-discovers canonical icm-architect stages/<id>/output/check.md layout", () => {
+  const dir = mkdtempSync(join(tmpdir(), "icm-arch-test-"));
+  try {
+    mkdirSync(join(dir, "stages", "01_research", "output"), { recursive: true });
+    mkdirSync(join(dir, "stages", "02_script", "output"), { recursive: true });
+    writeFileSync(join(dir, "AGENTS.md"), "# Demo Pipeline\n");
+    writeFileSync(join(dir, "stages", "01_research", "CONTEXT.md"), "# 01_research\n");
+    writeFileSync(join(dir, "stages", "01_research", "output", "check.md"), "pass\n");
+    writeFileSync(join(dir, "stages", "02_script", "CONTEXT.md"), "# 02_script\n");
+    writeFileSync(join(dir, "stages", "02_script", "output", "check.md"), "fail: hook missing\n");
+
+    const cfg = loadConfig(dir);
+    assert.equal(cfg.pipelines[0].checks.pattern, "{stage}/output/check.md");
+    const snap = buildSnapshot(cfg);
+    assert.equal(snap.pipeline.stages["01_research"].status, "pass");
+    assert.equal(snap.pipeline.stages["02_script"].status, "fail");
+    assert.equal(snap.pipeline.stages["02_script"].reason, "hook missing");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("reconcile: supports v1 slug/learnProposal aliases and generic terminal completion", () => {
   const stages = normalizeStages([{ id: "plan", gate: true }, { id: "ship", terminal: true }], "linear");
   const live = reconcileLiveStatus({

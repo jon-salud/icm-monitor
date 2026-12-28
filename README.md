@@ -61,6 +61,25 @@ emitter.stage_end("spec", "pass")
 emitter.event("Done!", status="completed")
 ```
 
+## Compatibility
+
+Validated against [`RinDig/icm-architect`](https://github.com/RinDig/icm-architect) (ICM paper `arXiv:2603.16021`):
+
+| Upstream Reference | Value |
+| :--- | :--- |
+| Repository | `https://github.com/RinDig/icm-architect` |
+| Release / Tag | None published yet (tracks `main`) |
+| Validated commit | `8bc2f56` (`8bc2f5610d3843b3ffa31a142effe6b6337fef3c`, `2026-10-24`, PR #15) |
+| Entry file convention | `AGENTS.md` (with optional `@AGENTS.md` / `@./AGENTS.md` pointers) |
+| Stage verdict format | First line `pass` or `fail: <why>` (matches default `prefix` parser) |
+| Canonical pipeline layout | `stages/<NN_name>/output/check.md` (auto-discovered by Probe 3) |
+
+> Because `RinDig/icm-architect` does not yet publish versioned releases, future upstream changes may introduce breaking layout or verdict conventions. If your workspace diverges from the defaults above, declare custom `stagesDir`, `targets`, and `checks.pattern` in `icm-monitor.config.json`.
+
+### What's Covered vs. Out of Scope
+- **Supported:** Form 1 **Pipeline** (canonical `stages/<NN_name>/output/check.md` and `.pipeline/<stage>-check.md` / `.icm/` layouts), multi-target pipelines, branching DAGs, and live-status-only workflows.
+- **Out of scope (for v1):** Non-pipeline `icm-architect` forms (Record libraries, Knowledge bundles, Context maps, System maps) which have no sequential execution runs or stage checks.
+
 ## Examples
 
 Runnable fixtures live in `examples/`:

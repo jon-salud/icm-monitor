@@ -208,7 +208,39 @@ export function autoDiscoverConfig(repoRoot) {
     }
   }
 
-  // Probe 3: live-status-only at repo root
+  // Probe 3: canonical icm-architect pipeline (stages/<NN_name>/output/check.md)
+  if (stagesDirRel && stages.length > 0) {
+    const stagesAbs = join(repoRoot, stagesDirRel);
+    const hasStageOutputDir = stages.some((s) => existsSync(join(stagesAbs, s.id, "output")));
+    if (hasStageOutputDir) {
+      return {
+        title: "ICM Pipeline Monitor",
+        targetLabel: "Target",
+        discovered: true,
+        pipelines: [
+          {
+            id: "default",
+            label: basename(repoRoot) || "Default Pipeline",
+            targetLabel: "Target",
+            topology: inferTopology(stages),
+            stagesDir: stagesDirRel,
+            targets: {
+              mode: "single",
+              baseDir: ".",
+              stateDir: stagesDirRel,
+            },
+            checks: {
+              pattern: "{stage}/output/check.md",
+              format: "prefix",
+            },
+            stages,
+          },
+        ],
+      };
+    }
+  }
+
+  // Probe 4: live-status-only at repo root
   if (existsSync(join(repoRoot, "live-status.json"))) {
     return {
       title: "ICM Pipeline Monitor",
