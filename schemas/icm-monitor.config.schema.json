@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/jon-salud/icm-monitor/schemas/icm-monitor.config.schema.json",
+  "title": "ICM Monitor Configuration",
+  "type": "object",
+  "additionalProperties": true,
+  "properties": {
+    "$schema": { "type": "string" },
+    "title": { "type": "string", "default": "ICM Pipeline Monitor" },
+    "targetLabel": { "type": "string", "default": "Target" },
+    "pipelines": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["id"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-zA-Z0-9._-]+$" },
+          "label": { "type": "string" },
+          "targetLabel": { "type": "string" },
+          "topology": { "enum": ["linear", "dag", "dynamic"], "default": "linear" },
+          "stagesDir": { "type": "string" },
+          "targets": {
+            "type": "object",
+            "properties": {
+              "mode": { "enum": ["single", "glob", "list"], "default": "single" },
+              "baseDir": { "type": "string", "default": "." },
+              "pattern": { "type": "string", "default": "*" },
+              "stateDir": { "type": "string", "default": ".pipeline" },
+              "items": { "type": "array", "items": { "type": "string" } }
+            }
+          },
+          "checks": {
+            "type": "object",
+            "properties": {
+              "pattern": { "type": "string", "default": "{stage}-check.md" },
+              "format": { "enum": ["prefix", "frontmatter", "json"], "default": "prefix" },
+              "passPattern": { "type": "string", "default": "^pass\\b" },
+              "failPattern": { "type": "string", "default": "^fail\\b" },
+              "warnPattern": { "type": "string", "default": "^warn\\b" },
+              "skipPattern": { "type": "string", "default": "^skip(?:ped)?\\b" }
+            }
+          },
+          "stages": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id"],
+              "properties": {
+                "id": { "type": "string" },
+                "label": { "type": "string" },
+                "dependsOn": { "type": "array", "items": { "type": "string" } },
+                "gate": { "type": "boolean", "default": false },
+                "optional": { "type": "boolean", "default": false },
+                "terminal": { "type": "boolean", "default": false }
+              }
+            }
+          },
+          "liveStatusFile": { "type": "string", "default": "live-status.json" },
+          "issues": {
+            "type": "object",
+            "properties": {
+              "reportFile": { "type": "string", "default": "issues-report.md" },
+              "receiptsDir": { "type": "string", "default": "receipts" },
+              "logsDir": { "type": "string", "default": "logs" },
+              "fixReceiptPattern": { "type": "string", "default": "(?:^fixer-|-fix-|-retry-|integrator-)" }
+            }
+          },
+          "proposal": {
+            "type": "object",
+            "properties": {
+              "file": { "type": "string", "default": "learn-proposal.md" },
+              "title": { "type": "string", "default": "Proposed Learnings" },
+              "copyLabel": { "type": "string", "default": "Copy prompt" },
+              "promptPrefix": { "type": "string", "default": "" }
+            }
+          }
+        }
+      }
+    }
+  }
+}

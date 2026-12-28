@@ -1,0 +1,1034 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark light" />
+    <title>ICM Pipeline Monitor</title>
+    <!-- __ICM_STATIC_SNAPSHOT__ -->
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #0a0a0a;
+        --surface: #121212;
+        --surface-2: #181818;
+        --border: #2a2a2a;
+        --text: #ededeb;
+        --muted: #9a9a95;
+        --accent: #00ff41;
+        --accent-soft: rgba(0, 255, 65, 0.14);
+        --warn: #ffb020;
+        --warn-soft: rgba(255, 176, 32, 0.14);
+        --err: #ff4d4f;
+        --err-soft: rgba(255, 77, 79, 0.14);
+        --info: #4da3ff;
+        --info-soft: rgba(77, 163, 255, 0.14);
+        --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+        --sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      }
+      :root[data-theme="light"] {
+        color-scheme: light;
+        --bg: #f4f4f0;
+        --surface: #ffffff;
+        --surface-2: #eaeae4;
+        --border: #d0d0c7;
+        --text: #161614;
+        --muted: #5a5a54;
+        --accent: #006a0d;
+        --accent-soft: rgba(0, 106, 13, 0.1);
+        --warn: #9a6000;
+        --warn-soft: rgba(154, 96, 0, 0.1);
+        --err: #c92a2a;
+        --err-soft: rgba(201, 42, 42, 0.1);
+        --info: #1864ab;
+        --info-soft: rgba(24, 100, 171, 0.1);
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        background: var(--bg);
+        color: var(--text);
+        font-family: var(--sans);
+        line-height: 1.45;
+      }
+      .shell { max-width: 1200px; margin: 0 auto; padding: 20px 24px 40px; }
+      header {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        align-items: center;
+        justify-content: space-between;
+        padding-bottom: 16px;
+        border-bottom: 1px solid var(--border);
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-family: var(--mono);
+        font-weight: 700;
+        font-size: 15px;
+      }
+      .brand .prompt { color: var(--accent); }
+      .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+      .ctrl-label { font-family: var(--mono); font-size: 11px; color: var(--muted); text-transform: uppercase; }
+      select, button, a.nav-link {
+        font-family: var(--mono);
+        font-size: 12px;
+        padding: 6px 10px;
+        border: 1px solid var(--border);
+        border-radius: 3px;
+        background: var(--surface);
+        color: var(--text);
+        cursor: pointer;
+        text-decoration: none;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+      select:hover, button:hover, a.nav-link:hover { border-color: var(--accent); }
+      select:focus-visible, button:focus-visible, a.nav-link:focus-visible, .issues-link:focus-visible, .stage-card:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+      .nav-link[hidden] { display: none; }
+      .conn {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-family: var(--mono);
+        font-size: 11px;
+        padding: 4px 8px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        color: var(--muted);
+      }
+      .conn-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+      .conn.live .conn-dot { background: var(--accent); }
+      .conn.static .conn-dot { background: var(--info); }
+      .conn.lost .conn-dot { background: var(--err); }
+
+      .status-banner {
+        margin-top: 16px;
+        padding: 16px 20px;
+        border: 1px solid var(--border);
+        border-radius: 3px;
+        background: var(--surface);
+        display: grid;
+        grid-template-columns: auto 1fr auto;
+        gap: 16px;
+        align-items: center;
+      }
+      .status-banner[data-state="running"] { border-color: var(--accent); background: linear-gradient(90deg, var(--accent-soft), var(--surface) 45%); }
+      .status-banner[data-state="paused"] { border-color: var(--warn); background: linear-gradient(90deg, var(--warn-soft), var(--surface) 45%); }
+      .status-banner[data-state="failed"] { border-color: var(--err); background: linear-gradient(90deg, var(--err-soft), var(--surface) 45%); }
+
+      .beacon { position: relative; width: 28px; height: 28px; display: grid; place-items: center; }
+      .beacon-core { width: 12px; height: 12px; border-radius: 50%; background: var(--muted); }
+      .beacon-ring { position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--muted); opacity: 0; }
+      [data-state="running"] .beacon-core { background: var(--accent); }
+      [data-state="running"] .beacon-ring { border-color: var(--accent); animation: pulse-ring 1.6s ease-out infinite; }
+      [data-state="paused"] .beacon-core { background: var(--warn); }
+      [data-state="paused"] .beacon-ring { border-color: var(--warn); animation: pulse-ring 2.8s ease-out infinite; }
+      [data-state="completed"] .beacon-core { background: var(--accent); }
+      [data-state="failed"] .beacon-core { background: var(--err); }
+
+      @keyframes pulse-ring {
+        0% { transform: scale(0.45); opacity: 0.9; }
+        100% { transform: scale(1.25); opacity: 0; }
+      }
+      @keyframes shimmer {
+        0% { transform: translateX(-100%); }
+        100% { transform: translateX(220%); }
+      }
+
+      .status-title { font-family: var(--mono); font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+      .status-msg { font-size: 16px; font-weight: 600; margin-top: 2px; }
+      .status-meta { font-family: var(--mono); font-size: 12px; color: var(--muted); margin-top: 4px; }
+      .metrics { display: flex; gap: 20px; text-align: right; font-family: var(--mono); }
+      .metric-val { font-size: 20px; font-weight: 700; }
+      .metric-lbl { font-size: 11px; color: var(--muted); text-transform: uppercase; }
+
+      .rail-section { margin-top: 20px; }
+      .section-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; }
+      .section-label { font-family: var(--mono); font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; }
+      .topo-pill { font-family: var(--mono); font-size: 10px; padding: 2px 7px; border: 1px solid var(--border); border-radius: 999px; color: var(--muted); text-transform: uppercase; }
+      .rail-track {
+        position: relative;
+        height: 4px;
+        background: var(--surface-2);
+        border-radius: 2px;
+        overflow: hidden;
+        margin-bottom: 12px;
+      }
+      .rail-fill { height: 100%; background: var(--accent); transform-origin: left center; transition: transform 0.35s ease; }
+      .rail-track.active::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        width: 40%;
+        background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.35), transparent);
+        animation: shimmer 1.6s linear infinite;
+      }
+
+      /* Linear rail */
+      .stage-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); gap: 10px; }
+
+      /* Option A: DAG wave columns */
+      .wave-grid { display: flex; gap: 14px; overflow-x: auto; padding-bottom: 6px; align-items: stretch; }
+      .wave-col {
+        min-width: 190px;
+        flex: 1 0 190px;
+        border: 1px solid var(--border);
+        border-radius: 3px;
+        background: var(--surface);
+        padding: 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .wave-title { font-family: var(--mono); font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; padding-bottom: 4px; border-bottom: 1px solid var(--border); }
+
+      .stage-card {
+        position: relative;
+        text-align: left;
+        padding: 10px 12px;
+        border: 1px solid var(--border);
+        border-radius: 3px;
+        background: var(--surface);
+        color: var(--text);
+        font-family: var(--mono);
+        cursor: pointer;
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+        transition: border-color 0.2s, opacity 0.2s, box-shadow 0.2s;
+      }
+      .stage-card.pass { border-color: var(--accent); }
+      .stage-card.warn { border-color: var(--warn); }
+      .stage-card.skip, .stage-card.skipped { border-style: dashed; opacity: 0.85; }
+      .stage-card.active { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: var(--accent-soft); }
+      .stage-card.paused { border-color: var(--warn); background: var(--warn-soft); }
+      .stage-card.fail, .stage-card.invalid { border-color: var(--err); background: var(--err-soft); }
+      .stage-card.ready { border-color: var(--info); }
+      .stage-card.selected { box-shadow: 0 0 0 2px var(--accent); }
+      .stage-card.is-dep { box-shadow: 0 0 0 2px var(--info); border-color: var(--info); }
+      .stage-card.is-downstream { box-shadow: 0 0 0 2px var(--warn); border-color: var(--warn); }
+      .stage-card.is-dimmed { opacity: 0.38; }
+
+      .stage-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+      .stage-name { font-size: 12px; font-weight: 700; }
+      .stage-id { font-size: 10px; color: var(--muted); }
+      .stage-badge { font-size: 10px; text-transform: uppercase; color: var(--muted); }
+      .stage-card.pass .stage-badge, .stage-card.active .stage-badge { color: var(--accent); }
+      .stage-card.paused .stage-badge, .stage-card.warn .stage-badge { color: var(--warn); }
+      .stage-card.fail .stage-badge, .stage-card.invalid .stage-badge { color: var(--err); }
+      .stage-card.ready .stage-badge { color: var(--info); }
+
+      .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
+      .chip { font-size: 9px; padding: 1px 5px; border: 1px solid var(--border); border-radius: 2px; color: var(--muted); text-transform: uppercase; }
+      .chip.gate { border-color: var(--warn); color: var(--warn); }
+      .chip.optional { border-style: dashed; }
+      .stage-deps { font-size: 10px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+      .grid-2 { margin-top: 20px; display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+      @media (max-width: 820px) {
+        .grid-2 { grid-template-columns: 1fr; }
+        .status-banner { grid-template-columns: auto 1fr; }
+        .metrics { grid-column: 1 / -1; text-align: left; }
+      }
+      .panel { border: 1px solid var(--border); border-radius: 3px; background: var(--surface); padding: 14px 16px; }
+      .worker-list { display: flex; flex-direction: column; gap: 8px; }
+      .worker-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 8px 10px;
+        background: var(--surface-2);
+        border-left: 3px solid var(--muted);
+        border-radius: 2px;
+        font-family: var(--mono);
+        font-size: 12px;
+      }
+      .worker-row.running { border-left-color: var(--accent); }
+      .worker-row.done { border-left-color: var(--accent); opacity: 0.85; }
+      .worker-row.failed { border-left-color: var(--err); }
+      .worker-left { display: flex; align-items: center; gap: 8px; }
+      progress.spinner {
+        appearance: none;
+        width: 14px;
+        height: 14px;
+        border: 2px solid var(--border);
+        border-top-color: var(--accent);
+        border-radius: 50%;
+        background: transparent;
+        animation: spin 0.9s linear infinite;
+      }
+      progress.spinner::-webkit-progress-bar { background: transparent; }
+      progress.spinner::-webkit-progress-value { background: transparent; }
+      @keyframes spin { to { transform: rotate(360deg); } }
+      .dot-ok, .dot-fail { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+      .dot-ok { background: var(--accent); }
+      .dot-fail { background: var(--err); }
+
+      .events {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        max-height: 260px;
+        overflow-y: auto;
+        font-family: var(--mono);
+        font-size: 12px;
+      }
+      .events li {
+        display: grid;
+        grid-template-columns: 72px 92px 1fr;
+        gap: 8px;
+        padding: 4px 0;
+        border-bottom: 1px dashed var(--border);
+      }
+      .ev-time { color: var(--muted); }
+      .ev-stage { color: var(--accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .check-detail {
+        margin: 0;
+        padding: 12px;
+        background: var(--surface-2);
+        border-radius: 2px;
+        font-family: var(--mono);
+        font-size: 12px;
+        white-space: pre-wrap;
+        word-break: break-word;
+        max-height: 220px;
+        overflow-y: auto;
+      }
+      .muted { color: var(--muted); font-size: 12px; }
+
+      body.motion-paused *, body.motion-paused *::after {
+        animation-play-state: paused !important;
+        transition: none !important;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        *, *::after { animation: none !important; transition: none !important; }
+      }
+
+      /* Run summary modal */
+      dialog#summary-modal {
+        width: min(640px, 92vw);
+        max-height: 88vh;
+        overflow: hidden;
+        padding: 0;
+        border: 1px solid var(--border);
+        border-radius: 4px;
+        background: var(--surface);
+        color: var(--text);
+        box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+      }
+      dialog#summary-modal:modal { display: flex; flex-direction: column; }
+      dialog#summary-modal::backdrop { background: rgba(0, 0, 0, 0.65); }
+      .modal-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 16px 20px;
+        border-bottom: 1px solid var(--border);
+      }
+      .modal-head h2 { margin: 0; font-family: var(--mono); font-size: 15px; }
+      .outcome-pill {
+        font-family: var(--mono);
+        font-size: 11px;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        padding: 3px 8px;
+        border-radius: 999px;
+        border: 1px solid var(--accent);
+        color: var(--accent);
+        background: var(--accent-soft);
+      }
+      .outcome-pill.paused { border-color: var(--warn); color: var(--warn); background: var(--warn-soft); }
+      .outcome-pill.failed { border-color: var(--err); color: var(--err); background: var(--err-soft); }
+      .modal-body { padding: 16px 20px; display: flex; flex-direction: column; gap: 16px; overflow-y: auto; }
+      .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+      .kpi { border: 1px solid var(--border); border-radius: 3px; background: var(--surface-2); padding: 10px 12px; }
+      .kpi b { display: block; font-family: var(--mono); font-size: 18px; color: var(--accent); }
+      dialog#summary-modal[data-outcome="failed"] .kpi b { color: var(--err); }
+      dialog#summary-modal[data-outcome="paused"] .kpi b { color: var(--warn); }
+      .kpi span { font-family: var(--mono); font-size: 10px; text-transform: uppercase; color: var(--muted); }
+      .token-sub {
+        margin-top: -6px;
+        padding: 6px 10px;
+        border: 1px dashed var(--border);
+        border-radius: 3px;
+        background: var(--surface-2);
+        font-family: var(--mono);
+        font-size: 11px;
+        color: var(--muted);
+      }
+      .modal-table { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 12px; }
+      .modal-table th, .modal-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+      .modal-table th { color: var(--muted); font-size: 10px; text-transform: uppercase; }
+      .st-pass, .st-prior { color: var(--accent); }
+      .st-warn { color: var(--warn); }
+      .st-fail { color: var(--err); }
+      .st-skipped, .st-skip { color: var(--muted); }
+      .next-box {
+        padding: 10px 12px;
+        border-left: 3px solid var(--accent);
+        background: var(--surface-2);
+        font-family: var(--mono);
+        font-size: 12px;
+      }
+      .next-box.paused { border-left-color: var(--warn); }
+      .next-box.failed { border-left-color: var(--err); }
+      .learn-box {
+        padding: 12px;
+        border: 1px solid var(--border);
+        border-left: 3px solid var(--accent);
+        border-radius: 3px;
+        background: var(--surface-2);
+        font-size: 12px;
+      }
+      .learn-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+      .learn-head strong { font-family: var(--mono); font-size: 11px; text-transform: uppercase; color: var(--accent); }
+      .learn-summary { margin: 0 0 8px; color: var(--text); }
+      .learn-list { margin: 0; padding-left: 18px; display: grid; gap: 6px; }
+      .learn-target { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+      .learn-pre { margin: 8px 0 0; max-height: 160px; overflow: auto; white-space: pre-wrap; font-family: var(--mono); font-size: 11px; }
+      .issues-link {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-family: var(--mono);
+        font-size: 12px;
+        color: var(--warn);
+        text-decoration: none;
+        padding: 8px 10px;
+        border: 1px solid var(--warn);
+        border-radius: 3px;
+        background: var(--warn-soft);
+      }
+      .issues-link[hidden] { display: none; }
+      .modal-foot { display: flex; justify-content: flex-end; padding: 12px 20px; border-top: 1px solid var(--border); }
+    </style>
+  </head>
+  <body>
+    <div class="shell">
+      <header>
+        <div class="brand"><span class="prompt">&gt;_</span> <span id="brand-title">ICM Pipeline Monitor</span></div>
+        <div class="controls">
+          <label id="pipeline-label" for="pipeline-select" class="ctrl-label" hidden>Pipeline</label>
+          <select id="pipeline-select" aria-label="Select pipeline" hidden></select>
+          <label id="target-label" for="target-select" class="ctrl-label" hidden>Target</label>
+          <select id="target-select" aria-label="Select target" hidden></select>
+          <span id="conn-badge" class="conn"><span class="conn-dot"></span><span id="conn-text">connecting</span></span>
+          <a id="issues-nav-link" class="nav-link" href="#" hidden><span>Issues Fixed (<span id="issues-nav-count">0</span>)</span></a>
+          <button id="summary-btn" type="button">Summary</button>
+          <button id="motion-toggle" type="button">Pause motion</button>
+          <button id="theme-toggle" type="button">Light</button>
+        </div>
+      </header>
+
+      <section id="status-banner" class="status-banner" data-state="idle" aria-live="polite">
+        <div class="beacon" aria-hidden="true">
+          <span class="beacon-ring"></span>
+          <span class="beacon-core"></span>
+        </div>
+        <div>
+          <div id="status-title" class="status-title">Idle</div>
+          <div id="status-msg" class="status-msg">Waiting for pipeline snapshot...</div>
+          <div id="status-meta" class="status-meta">Last file activity: none</div>
+        </div>
+        <div class="metrics">
+          <div>
+            <div id="metric-done" class="metric-val">0 / 0</div>
+            <div class="metric-lbl">Stages</div>
+          </div>
+          <div>
+            <div id="metric-elapsed" class="metric-val">00:00</div>
+            <div class="metric-lbl">Elapsed</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="rail-section" aria-label="Pipeline stages">
+        <div class="section-header">
+          <div class="section-label">Stage Rail (hover or click a stage to inspect verdict &amp; dependencies)</div>
+          <span id="topo-pill" class="topo-pill">linear</span>
+        </div>
+        <div id="rail-track" class="rail-track"><div id="rail-fill" class="rail-fill" style="transform:scaleX(0)"></div></div>
+        <div id="stage-container" class="stage-grid"></div>
+      </section>
+
+      <div class="grid-2">
+        <section class="panel">
+          <div class="section-label" style="margin-bottom:10px;">Active / Recent Parallel Workers</div>
+          <div id="worker-list" class="worker-list"><div class="muted">No active workflow workers right now.</div></div>
+        </section>
+        <section class="panel">
+          <div class="section-label" style="margin-bottom:10px;">Event Log Tail</div>
+          <ul id="event-list" class="events"><li class="muted" style="grid-template-columns:1fr;border:0;">No live-status.json events yet. Run your workflow or <code>icm-monitor emit</code> to stream updates.</li></ul>
+        </section>
+      </div>
+
+      <section class="panel" style="margin-top:16px;">
+        <div id="detail-title" class="section-label" style="margin-bottom:10px;">Stage Verdict Inspector</div>
+        <pre id="detail-body" class="check-detail">Click any stage card above to inspect its check verdict file.</pre>
+      </section>
+    </div>
+
+    <dialog id="summary-modal" aria-labelledby="summary-title">
+      <div class="modal-head">
+        <h2 id="summary-title">Run Summary</h2>
+        <span id="summary-pill" class="outcome-pill">COMPLETED</span>
+      </div>
+      <div class="modal-body">
+        <div id="summary-kpis" class="kpi-grid"></div>
+        <div id="summary-token-sub" class="token-sub" hidden></div>
+        <table class="modal-table">
+          <thead><tr><th>Stage</th><th>Status</th><th>Duration</th></tr></thead>
+          <tbody id="summary-stages"></tbody>
+        </table>
+        <div id="summary-next" class="next-box"></div>
+        <div id="summary-proposal" class="learn-box" hidden>
+          <div class="learn-head">
+            <strong id="summary-proposal-title">Proposed Learnings</strong>
+            <button id="copy-proposal-btn" type="button">Copy prompt</button>
+          </div>
+          <p id="summary-proposal-summary" class="learn-summary"></p>
+          <ul id="summary-proposal-items" class="learn-list"></ul>
+          <pre id="summary-proposal-md" class="learn-pre" hidden></pre>
+        </div>
+        <a id="summary-issues-link" class="issues-link" href="#" hidden>View Issues Encountered &amp; Fixed (<span id="summary-issues-count">0</span>) &rarr;</a>
+      </div>
+      <form method="dialog" class="modal-foot"><button type="submit">Close</button></form>
+    </dialog>
+
+    <script>
+      const els = {
+        brand: document.getElementById("brand-title"),
+        pipeLabel: document.getElementById("pipeline-label"),
+        pipeSelect: document.getElementById("pipeline-select"),
+        targetLabel: document.getElementById("target-label"),
+        targetSelect: document.getElementById("target-select"),
+        connBadge: document.getElementById("conn-badge"),
+        connText: document.getElementById("conn-text"),
+        banner: document.getElementById("status-banner"),
+        title: document.getElementById("status-title"),
+        msg: document.getElementById("status-msg"),
+        meta: document.getElementById("status-meta"),
+        done: document.getElementById("metric-done"),
+        elapsed: document.getElementById("metric-elapsed"),
+        topoPill: document.getElementById("topo-pill"),
+        track: document.getElementById("rail-track"),
+        fill: document.getElementById("rail-fill"),
+        stageContainer: document.getElementById("stage-container"),
+        workers: document.getElementById("worker-list"),
+        events: document.getElementById("event-list"),
+        detailTitle: document.getElementById("detail-title"),
+        detailBody: document.getElementById("detail-body"),
+        motionBtn: document.getElementById("motion-toggle"),
+        themeBtn: document.getElementById("theme-toggle"),
+        summaryBtn: document.getElementById("summary-btn"),
+        issuesNavLink: document.getElementById("issues-nav-link"),
+        issuesNavCount: document.getElementById("issues-nav-count"),
+        summaryModal: document.getElementById("summary-modal"),
+        summaryPill: document.getElementById("summary-pill"),
+        summaryKpis: document.getElementById("summary-kpis"),
+        summaryTokenSub: document.getElementById("summary-token-sub"),
+        summaryStages: document.getElementById("summary-stages"),
+        summaryNext: document.getElementById("summary-next"),
+        summaryProposal: document.getElementById("summary-proposal"),
+        summaryProposalTitle: document.getElementById("summary-proposal-title"),
+        summaryProposalSummary: document.getElementById("summary-proposal-summary"),
+        summaryProposalItems: document.getElementById("summary-proposal-items"),
+        summaryProposalMd: document.getElementById("summary-proposal-md"),
+        copyProposalBtn: document.getElementById("copy-proposal-btn"),
+        summaryIssuesLink: document.getElementById("summary-issues-link"),
+        summaryIssuesCount: document.getElementById("summary-issues-count"),
+      };
+
+      const params = new URLSearchParams(location.search);
+      let currentPipeline = params.get("pipeline") || "";
+      let currentTarget = params.get("target") || params.get("slug") || "";
+      let selectedStage = null;
+      let hoveredStage = null;
+      let latestSnap = null;
+      let sse = null;
+      let lastAutoShownKey = "";
+
+      const staticTag = document.getElementById("icm-static-snapshot");
+      const isStaticExport = Boolean(staticTag);
+
+      function esc(s) {
+        return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+      }
+      function fmtDur(ms) {
+        if (!Number.isFinite(ms) || ms < 0) return "00:00";
+        const s = Math.floor(ms / 1000);
+        const h = Math.floor(s / 3600);
+        const m = Math.floor((s % 3600) / 60);
+        const sec = s % 60;
+        return h > 0
+          ? `${h}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}`
+          : `${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}`;
+      }
+      function fmtAgo(iso) {
+        if (!iso) return "never";
+        const diff = Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 1000));
+        if (diff < 60) return `${diff}s ago`;
+        if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
+        return `${Math.floor(diff / 3600)}h ago`;
+      }
+      function fmtTokens(n) {
+        if (!Number.isFinite(n) || n < 0) return "-";
+        if (n >= 1e6) return `${(n / 1e6).toFixed(2)}M`;
+        if (n >= 1e3) return `${(n / 1e3).toFixed(1)}K`;
+        return String(Math.round(n));
+      }
+      function fixedIssuesFromSnap(snap) {
+        return ((snap && snap.issues) || []).filter((i) => i && i.status === "fixed");
+      }
+
+      function syncIssuesLinks(snap) {
+        const fixed = fixedIssuesFromSnap(snap);
+        const hasIssues = !isStaticExport && fixed.length > 0 && snap && snap.selectedTarget;
+        const href = hasIssues
+          ? `/issues?pipeline=${encodeURIComponent(snap.selectedPipeline)}&target=${encodeURIComponent(snap.selectedTarget)}`
+          : "#";
+        els.issuesNavLink.hidden = !hasIssues;
+        els.issuesNavLink.href = href;
+        els.issuesNavCount.textContent = String(fixed.length);
+        els.summaryIssuesLink.hidden = !hasIssues;
+        els.summaryIssuesLink.href = href;
+        els.summaryIssuesCount.textContent = String(fixed.length);
+      }
+
+      function collectAncestors(stageId, byId, out = new Set()) {
+        const st = byId.get(stageId);
+        if (!st) return out;
+        for (const dep of st.dependsOn || []) {
+          if (!out.has(dep) && byId.has(dep)) {
+            out.add(dep);
+            collectAncestors(dep, byId, out);
+          }
+        }
+        return out;
+      }
+
+      function collectDescendants(stageId, dependents, out = new Set()) {
+        for (const next of dependents[stageId] || []) {
+          if (!out.has(next)) {
+            out.add(next);
+            collectDescendants(next, dependents, out);
+          }
+        }
+        return out;
+      }
+
+      function applyDependencyHighlight() {
+        if (!latestSnap) return;
+        const focusId = hoveredStage || selectedStage;
+        const cards = els.stageContainer.querySelectorAll(".stage-card");
+        if (!focusId || latestSnap.topology !== "dag") {
+          cards.forEach((c) => c.classList.remove("is-dep", "is-downstream", "is-dimmed"));
+          return;
+        }
+        const byId = new Map((latestSnap.stages || []).map((s) => [s.id, s]));
+        const deps = collectAncestors(focusId, byId);
+        const down = collectDescendants(focusId, latestSnap.dependents || {});
+        cards.forEach((c) => {
+          const id = c.dataset.stage;
+          c.classList.toggle("is-dep", deps.has(id));
+          c.classList.toggle("is-downstream", down.has(id));
+          c.classList.toggle("is-dimmed", id !== focusId && !deps.has(id) && !down.has(id));
+        });
+      }
+
+      function buildStageCardHtml(st, snap) {
+        const p = snap.pipeline;
+        const live = snap.live;
+        const info = p && p.stages ? p.stages[st.id] : { status: "pending" };
+        const activeList = (live && Array.isArray(live.activeStages) && live.activeStages.length)
+          ? live.activeStages
+          : (live && live.currentStage ? [live.currentStage] : []);
+        const isCurrent = live && live.status === "running" && activeList.includes(st.id);
+        const isPaused = (live && live.status === "paused" && activeList.includes(st.id)) || (p && p.nextStage === st.id && info.status === "fail");
+        const isReady = info.status === "pending" && p && (p.readyStages || []).includes(st.id);
+        const blockedEntry = p && (p.blockedStages || []).find((b) => b.id === st.id);
+
+        const cls = [
+          "stage-card",
+          info.status,
+          isCurrent ? "active" : "",
+          isPaused ? "paused" : "",
+          isReady && snap.topology === "dag" ? "ready" : "",
+          selectedStage === st.id ? "selected" : "",
+        ].filter(Boolean).join(" ");
+
+        const label = isCurrent ? "running" : (isReady && snap.topology === "dag" ? "ready" : info.status);
+        const chips = [];
+        if (st.gate) chips.push(`<span class="chip gate">gate</span>`);
+        if (st.optional) chips.push(`<span class="chip optional">optional</span>`);
+        if (st.terminal) chips.push(`<span class="chip">terminal</span>`);
+        const depsLine = blockedEntry && blockedEntry.waitingFor.length
+          ? `waiting: ${blockedEntry.waitingFor.join(", ")}`
+          : (st.dependsOn && st.dependsOn.length && snap.topology === "dag" ? `deps: ${st.dependsOn.join(", ")}` : "");
+
+        return `<button type="button" class="${cls}" data-stage="${esc(st.id)}">
+          <div class="stage-top">
+            <span class="stage-name">${esc(st.label || st.id)}</span>
+            <span class="stage-badge">${esc(label)}</span>
+          </div>
+          ${st.label && st.label !== st.id ? `<span class="stage-id">${esc(st.id)}</span>` : ""}
+          ${chips.length ? `<div class="chips">${chips.join("")}</div>` : ""}
+          ${depsLine ? `<span class="stage-deps" title="${esc(depsLine)}">${esc(depsLine)}</span>` : ""}
+        </button>`;
+      }
+
+      function renderDetails() {
+        if (!latestSnap || !selectedStage) return;
+        const stDef = (latestSnap.stages || []).find((s) => s.id === selectedStage);
+        els.detailTitle.textContent = `Stage Verdict Inspector · ${stDef?.label || selectedStage}`;
+        const text = (latestSnap.checkDetails && latestSnap.checkDetails[selectedStage]) || "Pending - no check verdict file written yet.";
+        els.detailBody.textContent = text;
+      }
+
+      function populateSummaryModal(snap) {
+        const live = snap && snap.live;
+        const p = snap && snap.pipeline;
+        const s = live && live.summary;
+        const outcome = (s && s.outcome) || (live && live.status) || (p && p.isComplete ? "completed" : "in progress");
+        const pillCls = outcome === "paused" ? "paused" : outcome === "failed" ? "failed" : "";
+        els.summaryModal.dataset.outcome = outcome;
+        els.summaryPill.className = `outcome-pill ${pillCls}`.trim();
+        els.summaryPill.textContent = outcome === "paused" ? "paused at gate" : outcome;
+
+        const totalWallSec = s ? Number(s.totalDurationSec || 0) : (live && live.startedAt ? Math.max(0, Math.round((Date.now() - Date.parse(live.startedAt)) / 1000)) : 0);
+        let pausedSec = Number((s && s.pausedDurationSec) ?? (live && live.pausedDurationSec) ?? 0);
+        if (live && live.status === "paused" && live.pausedAt) pausedSec += Math.max(0, Math.round((Date.now() - Date.parse(live.pausedAt)) / 1000));
+        const buildSec = s && s.activeDurationSec != null ? s.activeDurationSec : Math.max(0, totalWallSec - pausedSec);
+        const metrics = (s && s.stageMetrics) || (live && live.stageMetrics) || [];
+        const passed = p ? p.completedStages.length : (s ? s.completedStagesCount : 0);
+        const total = (snap && snap.stages && snap.stages.length) || 0;
+        const workersRun = s ? s.workersRun : ((live && live.workers && live.workers.length) || 0);
+
+        const kpis = [
+          `<div class="kpi"><b>${esc(fmtDur(buildSec * 1000))}</b><span>Active time</span></div>`,
+          `<div class="kpi"><b>${esc(fmtDur(pausedSec * 1000))}</b><span>Paused</span></div>`,
+          `<div class="kpi"><b>${esc(passed)} / ${esc(total)}</b><span>Stages passed</span></div>`,
+          `<div class="kpi"><b>${esc(workersRun)}</b><span>Workers run</span></div>`,
+        ];
+
+        const hasTokens = s && s.totalTokens != null;
+        if (hasTokens) {
+          kpis.push(`<div class="kpi"><b>${esc(fmtTokens(s.totalTokens))}</b><span>Total tokens</span></div>`);
+        }
+        const hasReview = s && s.reviewTokens != null;
+        if (hasReview) {
+          const budgetSub = s.maxTokens ? ` / ${(s.maxTokens / 1e6).toFixed(1)}M` : "";
+          kpis.push(`<div class="kpi"><b>${esc(fmtTokens(s.reviewTokens))}</b><span>Review tok${esc(budgetSub)}</span></div>`);
+        }
+        els.summaryKpis.innerHTML = kpis.join("");
+
+        const tb = s && s.tokenBreakdown;
+        if (tb && (tb.input || tb.output || tb.cacheRead)) {
+          const uncached = Number(tb.input || 0) + Number(tb.output || 0);
+          const denom = uncached + Number(tb.cacheRead || 0);
+          const uncachedPct = denom > 0 ? Math.round((uncached / denom) * 100) : 0;
+          els.summaryTokenSub.textContent = `Uncached (in + out): ${fmtTokens(uncached)} (${uncachedPct}%) · Cache read: ${fmtTokens(tb.cacheRead)} (${100 - uncachedPct}%) · In: ${fmtTokens(tb.input)} · Out: ${fmtTokens(tb.output)}`;
+          els.summaryTokenSub.hidden = false;
+        } else {
+          els.summaryTokenSub.hidden = true;
+        }
+
+        if (metrics.length) {
+          els.summaryStages.innerHTML = metrics.map((m) => {
+            const onDiskPass = p && p.stages && p.stages[m.stage]?.status === "pass";
+            const isPrior = m.status === "prior" || ((m.status === "skipped" || m.status === "skip") && onDiskPass);
+            const label = isPrior ? "prior pass" : m.status;
+            const stCls = isPrior ? "st-prior" : `st-${m.status || "pending"}`;
+            const durText = (m.durationSec == null || (isPrior && m.durationSec === 0)) ? "-" : fmtDur(m.durationSec * 1000);
+            return `<tr><td>${esc(m.stage)}</td><td class="${esc(stCls)}">${esc(label)}</td><td>${esc(durText)}</td></tr>`;
+          }).join("");
+        } else {
+          els.summaryStages.innerHTML = (snap.stages || []).map((st) => {
+            const info = p ? p.stages[st.id] : { status: "pending" };
+            return `<tr><td>${esc(st.label || st.id)}</td><td class="st-${esc(info.status)}">${esc(info.status)}</td><td>-</td></tr>`;
+          }).join("");
+        }
+
+        const fixed = fixedIssuesFromSnap(snap);
+        const rawNext = (s && s.nextAction) || (live && live.message) || (p && p.nextStage ? `Next stage: ${p.nextStage}` : "All required stages complete.");
+        els.summaryNext.className = `next-box ${pillCls}`.trim();
+        els.summaryNext.textContent = (outcome === "completed" && fixed.length > 0 && !/issue|fix/i.test(rawNext))
+          ? `${rawNext} (${fixed.length} issue${fixed.length === 1 ? "" : "s"} fixed.)`
+          : rawNext;
+
+        const prop = (s && (s.proposal || s.learnProposal)) || (live && (live.proposal || live.learnProposal)) || snap.proposal;
+        const propCfg = snap.proposalConfig || {};
+        if (prop && typeof prop === "object") {
+          els.summaryProposal.hidden = false;
+          els.summaryProposalTitle.textContent = prop.title || propCfg.title || "Proposed Learnings";
+          els.copyProposalBtn.textContent = propCfg.copyLabel || "Copy prompt";
+          els.summaryProposalSummary.textContent = prop.summary || "Proposed follow-up items.";
+          const items = Array.isArray(prop.items) ? prop.items : [];
+          if (items.length > 0) {
+            els.summaryProposalItems.innerHTML = items.map((it) =>
+              `<li><strong>${esc(it.title)}</strong> <span class="learn-target">(${esc(it.target)})</span><br>${esc(it.change)} - <em>${esc(it.rationale)}</em></li>`
+            ).join("");
+            els.summaryProposalItems.hidden = false;
+            els.summaryProposalMd.hidden = true;
+          } else if (prop.markdown) {
+            els.summaryProposalItems.hidden = true;
+            els.summaryProposalMd.textContent = prop.markdown;
+            els.summaryProposalMd.hidden = false;
+          } else {
+            els.summaryProposalItems.hidden = true;
+            els.summaryProposalMd.hidden = true;
+          }
+          els.copyProposalBtn.dataset.prompt = prop.learnPrompt || prop.markdown || prop.summary || "";
+          els.copyProposalBtn.hidden = !els.copyProposalBtn.dataset.prompt;
+        } else {
+          els.summaryProposal.hidden = true;
+        }
+
+        syncIssuesLinks(snap);
+      }
+
+      function render(snap) {
+        latestSnap = snap;
+        document.title = `${snap.title || "ICM Pipeline Monitor"}`;
+        els.brand.textContent = snap.title || "ICM Pipeline Monitor";
+
+        // Pipeline switcher (shown only when > 1 pipeline)
+        const pipelines = snap.pipelines || [];
+        const showPipe = !isStaticExport && pipelines.length > 1;
+        els.pipeLabel.hidden = !showPipe;
+        els.pipeSelect.hidden = !showPipe;
+        if (showPipe) {
+          els.pipeSelect.innerHTML = pipelines.map((pl) => `<option value="${esc(pl.id)}">${esc(pl.label || pl.id)}</option>`).join("");
+          els.pipeSelect.value = snap.selectedPipeline;
+        }
+        currentPipeline = snap.selectedPipeline || currentPipeline;
+
+        // Target switcher (shown only when > 1 target or multi-target repo)
+        const targets = snap.targets || [];
+        const showTarget = !isStaticExport && targets.length > 1;
+        els.targetLabel.hidden = !showTarget;
+        els.targetSelect.hidden = !showTarget;
+        els.targetLabel.textContent = snap.targetLabel || "Target";
+        if (showTarget) {
+          els.targetSelect.innerHTML = targets.map((t) => `<option value="${esc(t.id)}">${esc(t.label || t.id)}</option>`).join("");
+          els.targetSelect.value = snap.selectedTarget;
+        }
+        currentTarget = snap.selectedTarget || currentTarget;
+
+        const p = snap.pipeline;
+        const live = snap.live;
+        const stages = snap.stages || [];
+        const completedCount = p ? p.completedStages.length : 0;
+
+        let visualState = "idle";
+        let heading = "Idle";
+        let message = p
+          ? (p.isComplete ? `All ${stages.length} stage${stages.length === 1 ? "" : "s"} complete` : (p.nextStage ? `Next stage: ${p.nextStage}${p.blockedReason ? " (" + p.blockedReason + ")" : ""}` : "Waiting for stages"))
+          : "No targets discovered";
+
+        if (live) {
+          visualState = live.status || "running";
+          heading = `${visualState}${live.currentStage ? " · " + live.currentStage : ""}`;
+          message = live.message || message;
+        } else if (p && p.blockedReason) {
+          visualState = "paused";
+          heading = `Gate pause · ${p.nextStage}`;
+        } else if (p && p.isComplete && stages.length > 0) {
+          visualState = "completed";
+          heading = `Completed · ${completedCount}/${stages.length} pass`;
+        }
+
+        els.banner.dataset.state = visualState;
+        els.title.textContent = heading;
+        els.msg.textContent = message;
+        els.done.textContent = `${completedCount} / ${stages.length}`;
+        els.fill.style.transform = `scaleX(${stages.length ? completedCount / stages.length : 0})`;
+        els.track.classList.toggle("active", visualState === "running");
+        els.topoPill.textContent = snap.topology || "linear";
+
+        if (!selectedStage && p) selectedStage = p.nextStage || (stages[stages.length - 1]?.id ?? null);
+
+        // Render either Option A wave columns (dag) or horizontal rail (linear/dynamic)
+        if (!stages.length) {
+          els.stageContainer.className = "stage-grid";
+          els.stageContainer.innerHTML = `<div class="muted">No stages defined yet. Emit events or add stage contracts to see them here.</div>`;
+        } else if (snap.topology === "dag" && Array.isArray(snap.waves) && snap.waves.length) {
+          const byId = new Map(stages.map((s) => [s.id, s]));
+          els.stageContainer.className = "wave-grid";
+          els.stageContainer.innerHTML = snap.waves.map((w) => {
+            const cards = w.stageIds.map((id) => buildStageCardHtml(byId.get(id), snap)).join("");
+            return `<div class="wave-col"><div class="wave-title">Wave ${w.index + 1}</div>${cards}</div>`;
+          }).join("");
+        } else {
+          els.stageContainer.className = "stage-grid";
+          els.stageContainer.innerHTML = stages.map((st) => buildStageCardHtml(st, snap)).join("");
+        }
+
+        els.stageContainer.querySelectorAll(".stage-card").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            selectedStage = btn.dataset.stage;
+            renderDetails();
+            render(latestSnap);
+          });
+          btn.addEventListener("mouseenter", () => {
+            hoveredStage = btn.dataset.stage;
+            applyDependencyHighlight();
+          });
+          btn.addEventListener("mouseleave", () => {
+            hoveredStage = null;
+            applyDependencyHighlight();
+          });
+        });
+        applyDependencyHighlight();
+
+        // Workers
+        const workers = (live && live.workers) || [];
+        if (!workers.length) {
+          els.workers.innerHTML = `<div class="muted">No active workflow workers right now.</div>`;
+        } else {
+          els.workers.innerHTML = workers.map((w) => {
+            const start = Date.parse(w.startedAt || "");
+            const end = w.endedAt || w.finishedAt ? Date.parse(w.endedAt || w.finishedAt) : Date.now();
+            const dur = Number.isFinite(start) ? fmtDur(end - start) : "--:--";
+            const icon = w.status === "running"
+              ? `<progress aria-label="Running" class="spinner"></progress>`
+              : w.status === "failed"
+              ? `<span class="dot-fail" aria-hidden="true"></span>`
+              : `<span class="dot-ok" aria-hidden="true"></span>`;
+            return `<div class="worker-row ${esc(w.status)}"><span class="worker-left">${icon}<span>${esc(w.name)}</span></span><span>${esc(w.status)} · ${esc(dur)}</span></div>`;
+          }).join("");
+        }
+
+        // Events
+        const events = (live && live.events) || [];
+        if (!events.length) {
+          els.events.innerHTML = `<li class="muted" style="grid-template-columns:1fr;border:0;">No live-status.json events yet. Run your workflow or <code>icm-monitor emit</code> to stream updates.</li>`;
+        } else {
+          els.events.innerHTML = events.slice().reverse().map((ev) => {
+            const t = (ev.at || "").slice(11, 19) || "--:--:--";
+            return `<li><span class="ev-time">${esc(t)}</span><span class="ev-stage">${esc(ev.stage || "-")}</span><span>${esc(ev.message)}</span></li>`;
+          }).join("");
+        }
+
+        renderDetails();
+        syncIssuesLinks(snap);
+        tickClock();
+
+        if (!isStaticExport && live && ["completed", "paused", "failed"].includes(live.status)) {
+          const runKey = `${snap.selectedPipeline}:${snap.selectedTarget}:${live.startedAt || ""}:${live.status}:${live.finishedAt || ""}`;
+          if (runKey !== lastAutoShownKey) {
+            lastAutoShownKey = runKey;
+            populateSummaryModal(snap);
+            if (!els.summaryModal.open) els.summaryModal.showModal();
+          }
+        }
+      }
+
+      function tickClock() {
+        if (!latestSnap) return;
+        const live = latestSnap.live;
+        if (live && live.startedAt) {
+          const end = (live.status === "completed" || live.status === "failed") && live.updatedAt ? Date.parse(live.updatedAt) : Date.now();
+          els.elapsed.textContent = fmtDur(end - Date.parse(live.startedAt));
+        } else {
+          els.elapsed.textContent = "--:--";
+        }
+        if (latestSnap.latestFile) {
+          els.meta.textContent = `Last file activity: ${latestSnap.latestFile.path} (${fmtAgo(latestSnap.latestFile.mtimeIso)})`;
+        } else {
+          els.meta.textContent = "Last file activity: none";
+        }
+      }
+
+      function connect(pipelineId, targetId) {
+        if (sse) sse.close();
+        const qs = new URLSearchParams();
+        if (pipelineId) qs.set("pipeline", pipelineId);
+        if (targetId) qs.set("target", targetId);
+        const query = qs.toString() ? `?${qs.toString()}` : "";
+        sse = new EventSource(`/api/events${query}`);
+        sse.onopen = () => {
+          els.connBadge.className = "conn live";
+          els.connText.textContent = "live sse";
+        };
+        sse.onmessage = (e) => {
+          try { render(JSON.parse(e.data)); } catch {}
+        };
+        sse.onerror = () => {
+          els.connBadge.className = "conn lost";
+          els.connText.textContent = "reconnecting";
+        };
+      }
+
+      els.pipeSelect.addEventListener("change", () => {
+        currentPipeline = els.pipeSelect.value;
+        currentTarget = "";
+        selectedStage = null;
+        history.replaceState(null, "", `?pipeline=${encodeURIComponent(currentPipeline)}`);
+        connect(currentPipeline, "");
+      });
+
+      els.targetSelect.addEventListener("change", () => {
+        currentTarget = els.targetSelect.value;
+        selectedStage = null;
+        const qs = new URLSearchParams();
+        if (currentPipeline) qs.set("pipeline", currentPipeline);
+        if (currentTarget) qs.set("target", currentTarget);
+        history.replaceState(null, "", `?${qs.toString()}`);
+        connect(currentPipeline, currentTarget);
+      });
+
+      els.copyProposalBtn.addEventListener("click", async () => {
+        const prompt = els.copyProposalBtn.dataset.prompt || "";
+        if (!prompt || !navigator.clipboard) return;
+        try {
+          await navigator.clipboard.writeText(prompt);
+          const prev = els.copyProposalBtn.textContent;
+          els.copyProposalBtn.textContent = "Copied!";
+          setTimeout(() => { els.copyProposalBtn.textContent = prev; }, 1800);
+        } catch {}
+      });
+
+      els.summaryBtn.addEventListener("click", () => {
+        if (latestSnap) populateSummaryModal(latestSnap);
+        if (!els.summaryModal.open) els.summaryModal.showModal();
+      });
+
+      els.motionBtn.addEventListener("click", () => {
+        const paused = document.body.classList.toggle("motion-paused");
+        els.motionBtn.textContent = paused ? "Play motion" : "Pause motion";
+      });
+
+      els.themeBtn.addEventListener("click", () => {
+        const root = document.documentElement;
+        const next = root.dataset.theme === "dark" ? "light" : "dark";
+        root.dataset.theme = next;
+        els.themeBtn.textContent = next === "dark" ? "Light" : "Dark";
+      });
+
+      if (isStaticExport) {
+        els.connBadge.className = "conn static";
+        els.connText.textContent = "static export";
+        try {
+          render(JSON.parse(staticTag.textContent));
+        } catch {}
+      } else {
+        setInterval(tickClock, 1000);
+        connect(currentPipeline, currentTarget);
+      }
+    </script>
+  </body>
+</html>

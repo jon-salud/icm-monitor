@@ -1,0 +1,47 @@
+{
+  "name": "icm-monitor",
+  "version": "1.0.0",
+  "description": "Zero-dependency live monitor, DAG wave visualizer, and CLI/Python emitter for any ICM-enabled repository.",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "bin": {
+    "icm-monitor": "./bin/icm-monitor.mjs"
+  },
+  "exports": {
+    ".": "./src/server.mjs",
+    "./config": "./src/config.mjs",
+    "./discover": "./src/discover.mjs",
+    "./graph": "./src/graph.mjs",
+    "./verdicts": "./src/verdicts.mjs",
+    "./reconcile": "./src/reconcile.mjs",
+    "./issues": "./src/issues.mjs",
+    "./export": "./src/export.mjs"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "schemas/",
+    "emitters/python/",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "start": "node bin/icm-monitor.mjs",
+    "test": "node --test test/*.test.mjs",
+    "test:python": "python3 -m unittest discover -s test -p '*_test.py'",
+    "validate:examples": "for d in examples/*; do node bin/icm-monitor.mjs validate --root \"$d\" || exit 1; done"
+  },
+  "keywords": [
+    "icm",
+    "interpretable-context-methodology",
+    "pipeline",
+    "monitor",
+    "dag",
+    "sse",
+    "zero-dependency",
+    "ai-agents"
+  ]
+}

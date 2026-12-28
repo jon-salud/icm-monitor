@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 2,
+  "pipelineId": "default",
+  "targetId": "default",
+  "status": "completed",
+  "currentStage": "verify",
+  "startedAt": "2026-12-29T01:00:00Z",
+  "finishedAt": "2026-12-29T01:02:00Z",
+  "updatedAt": "2026-12-29T01:02:00Z",
+  "message": "All dynamic stages completed.",
+  "stageMetrics": [
+    {
+      "stage": "discover",
+      "status": "pass",
+      "durationSec": 30
+    },
+    {
+      "stage": "transform",
+      "status": "pass",
+      "durationSec": 60
+    },
+    {
+      "stage": "verify",
+      "status": "pass",
+      "durationSec": 30
+    }
+  ],
+  "events": [
+    {
+      "at": "2026-12-29T01:02:00Z",
+      "stage": "verify",
+      "message": "Done"
+    }
+  ]
+}

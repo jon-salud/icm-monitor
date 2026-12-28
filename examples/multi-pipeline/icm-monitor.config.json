@@ -1,0 +1,61 @@
+{
+  "title": "Monorepo Pipelines",
+  "pipelines": [
+    {
+      "id": "api",
+      "label": "API Pipeline",
+      "targetLabel": "Service",
+      "topology": "linear",
+      "targets": {
+        "mode": "glob",
+        "baseDir": "services",
+        "pattern": "*",
+        "stateDir": ".pipeline"
+      },
+      "checks": {
+        "pattern": "{stage}.json",
+        "format": "json"
+      },
+      "stages": [
+        {
+          "id": "lint"
+        },
+        {
+          "id": "test"
+        },
+        {
+          "id": "deploy",
+          "terminal": true
+        }
+      ]
+    },
+    {
+      "id": "docs",
+      "label": "Docs Pipeline",
+      "targetLabel": "Site",
+      "topology": "linear",
+      "targets": {
+        "mode": "single",
+        "baseDir": "docs",
+        "stateDir": ".icm"
+      },
+      "checks": {
+        "pattern": "{stage}.md",
+        "format": "frontmatter"
+      },
+      "stages": [
+        {
+          "id": "draft"
+        },
+        {
+          "id": "review",
+          "gate": true
+        },
+        {
+          "id": "publish",
+          "terminal": true
+        }
+      ]
+    }
+  ]
+}

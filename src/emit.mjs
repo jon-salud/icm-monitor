@@ -1,0 +1,166 @@
+/**
+ * Atomic live-status.json emitter for shell scripts, CI jobs, or any language via `icm-monitor emit`.
+ */
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+
+function nowIso() {
+  return new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+}
+
+function readState(filePath, defaults = {}) {
+  if (existsSync(filePath)) {
+    try {
+      return JSON.parse(readFileSync(filePath, "utf8"));
+    } catch {}
+  }
+  const now = nowIso();
+  return {
+    schemaVersion: 2,
+    pipelineId: defaults.pipelineId || "default",
+    targetId: defaults.targetId || "default",
+    status: "running",
+    currentStage: null,
+    activeStages: [],
+    startedAt: now,
+    updatedAt: now,
+    finishedAt: null,
+    pausedAt: null,
+    pausedDurationSec: 0,
+    workersRun: 0,
+    message: "Initializing pipeline...",
+    workers: [],
+    stageMetrics: [],
+    events: [],
+    issues: [],
+    proposal: null,
+    summary: null,
+  };
+}
+
+function writeAtomic(filePath, state) {
+  const abs = resolve(filePath);
+  mkdirSync(dirname(abs), { recursive: true });
+  state.updatedAt = nowIso();
+  const tmp = `${abs}.tmp`;
+  writeFileSync(tmp, `${JSON.stringify(state, null, 2)}\n`, "utf8");
+  renameSync(tmp, abs);
+  return abs;
+}
+
+function elapsedSec(startIso, endIso) {
+  const s = Date.parse(startIso || "");
+  const e = Date.parse(endIso || "");
+  if (!Number.isFinite(s) || !Number.isFinite(e)) return 0;
+  return Math.max(0, Math.round((e - s) / 1000));
+}
+
+export function emitEvent({ file, action, stage = "", worker = "", status = "", message = "", severity = "error", target = "", pipelineId = "default", targetId = "default" }) {
+  const abs = resolve(file);
+  const state = readState(abs, { pipelineId, targetId });
+  const now = nowIso();
+  state.schemaVersion = 2;
+  if (!state.activeStages) state.activeStages = [];
+  if (!state.workers) state.workers = [];
+  if (!state.stageMetrics) state.stageMetrics = [];
+  if (!state.events) state.events = [];
+  if (!state.issues) state.issues = [];
+
+  switch (action) {
+    case "stage-start": {
+      if (!stage) throw new Error("--stage is required for stage-start");
+      state.status = "running";
+      state.currentStage = stage;
+      state.pausedAt = null;
+      if (!state.activeStages.includes(stage)) state.activeStages.push(stage);
+      state.stageMetrics = state.stageMetrics.filter((m) => m.stage !== stage);
+      state.stageMetrics.push({ stage, status: "running", startedAt: now, endedAt: null, durationSec: null });
+      const msg = message || `Starting ${stage}`;
+      state.message = msg;
+      state.events.push({ at: now, stage, message: msg });
+      break;
+    }
+    case "stage-end": {
+      if (!stage) throw new Error("--stage is required for stage-end");
+      const finalStatus = status || "pass";
+      state.activeStages = state.activeStages.filter((s) => s !== stage);
+      const metric = state.stageMetrics.find((m) => m.stage === stage);
+      if (metric) {
+        metric.status = finalStatus;
+        metric.endedAt = now;
+        metric.durationSec = elapsedSec(metric.startedAt, now);
+      } else {
+        state.stageMetrics.push({ stage, status: finalStatus, startedAt: now, endedAt: now, durationSec: 0 });
+      }
+      const msg = message || `${stage}: ${finalStatus}`;
+      state.message = msg;
+      state.events.push({ at: now, stage, message: msg });
+      break;
+    }
+    case "worker-start": {
+      if (!worker) throw new Error("--worker is required for worker-start");
+      state.workersRun = Number(state.workersRun || 0) + 1;
+      state.workers = state.workers.filter((w) => w.name !== worker);
+      state.workers.push({ name: worker, stage: stage || state.currentStage || "", status: "running", startedAt: now });
+      break;
+    }
+    case "worker-done": {
+      if (!worker) throw new Error("--worker is required for worker-done");
+      const w = state.workers.find((item) => item.name === worker);
+      if (w) {
+        w.status = status || "done";
+        w.endedAt = now;
+      }
+      break;
+    }
+    case "issue": {
+      if (!message) throw new Error("--message is required for issue");
+      state.issues.push({
+        stage: stage || state.currentStage || "pipeline",
+        severity,
+        target,
+        summary: message,
+        status: status || "fixed",
+      });
+      break;
+    }
+    case "event": {
+      if (!message) throw new Error("--message is required for event");
+      if (status) state.status = status;
+      if (stage) state.currentStage = stage;
+      state.message = message;
+      state.events.push({ at: now, stage: stage || state.currentStage || "", message });
+      break;
+    }
+    case "finish": {
+      const outcome = status || "completed";
+      state.status = outcome;
+      state.activeStages = [];
+      state.finishedAt = now;
+      const msg = message || `Pipeline ${outcome}.`;
+      state.message = msg;
+      state.events.push({ at: now, stage: stage || state.currentStage || "", message: msg });
+      const totalSec = elapsedSec(state.startedAt, now);
+      const pausedSec = Number(state.pausedDurationSec || 0);
+      state.summary = {
+        outcome,
+        totalDurationSec: totalSec,
+        pausedDurationSec: pausedSec,
+        activeDurationSec: Math.max(0, totalSec - pausedSec),
+        completedStagesCount: state.stageMetrics.filter((m) => ["pass", "warn", "prior", "skipped"].includes(m.status)).length,
+        totalStages: state.stageMetrics.length,
+        workersRun: Number(state.workersRun || 0),
+        issuesFixedCount: state.issues.filter((i) => i.status === "fixed").length,
+        nextAction: msg,
+        stageMetrics: state.stageMetrics,
+      };
+      break;
+    }
+    default:
+      throw new Error(`Unknown emit action "${action}". Expected: stage-start, stage-end, worker-start, worker-done, issue, event, finish.`);
+  }
+
+  state.events = state.events.slice(-40);
+  writeAtomic(abs, state);
+  return { path: abs, state };
+}

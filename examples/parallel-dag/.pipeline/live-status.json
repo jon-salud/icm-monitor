@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 2,
+  "pipelineId": "release",
+  "targetId": "default",
+  "status": "running",
+  "currentStage": "frontend",
+  "activeStages": [
+    "frontend",
+    "docs"
+  ],
+  "startedAt": "2026-12-29T00:00:00Z",
+  "updatedAt": "2026-12-29T00:05:00Z",
+  "message": "Running frontend and docs in parallel",
+  "workers": [
+    {
+      "name": "Frontend Builder",
+      "stage": "frontend",
+      "status": "running",
+      "startedAt": "2026-12-29T00:01:00Z"
+    }
+  ],
+  "events": [
+    {
+      "at": "2026-12-29T00:00:00Z",
+      "stage": "spec",
+      "message": "spec passed"
+    }
+  ]
+}

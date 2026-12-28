@@ -1,0 +1,62 @@
+{
+  "title": "Parallel DAG Demo",
+  "targetLabel": "Service",
+  "pipelines": [
+    {
+      "id": "release",
+      "label": "Service Release",
+      "topology": "dag",
+      "targets": {
+        "mode": "single",
+        "baseDir": ".",
+        "stateDir": ".pipeline"
+      },
+      "stages": [
+        {
+          "id": "spec",
+          "label": "Spec",
+          "gate": true
+        },
+        {
+          "id": "backend",
+          "label": "Backend",
+          "dependsOn": [
+            "spec"
+          ]
+        },
+        {
+          "id": "frontend",
+          "label": "Frontend",
+          "dependsOn": [
+            "spec"
+          ]
+        },
+        {
+          "id": "docs",
+          "label": "Docs",
+          "dependsOn": [
+            "spec"
+          ],
+          "optional": true
+        },
+        {
+          "id": "e2e",
+          "label": "E2E Verify",
+          "dependsOn": [
+            "backend",
+            "frontend"
+          ]
+        },
+        {
+          "id": "release",
+          "label": "Release",
+          "dependsOn": [
+            "e2e",
+            "docs"
+          ],
+          "terminal": true
+        }
+      ]
+    }
+  ]
+}

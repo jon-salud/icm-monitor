@@ -1,0 +1,97 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/jon-salud/icm-monitor/schemas/live-status.schema.json",
+  "title": "ICM Monitor live-status.json (v1 & v2)",
+  "type": "object",
+  "properties": {
+    "schemaVersion": { "enum": [1, 2] },
+    "pipelineId": { "type": "string" },
+    "targetId": { "type": "string" },
+    "slug": { "type": "string", "description": "v1 alias for targetId" },
+    "status": { "enum": ["idle", "running", "paused", "completed", "failed"] },
+    "currentStage": { "type": ["string", "null"] },
+    "activeStages": { "type": "array", "items": { "type": "string" } },
+    "startedAt": { "type": ["string", "null"] },
+    "updatedAt": { "type": ["string", "null"] },
+    "finishedAt": { "type": ["string", "null"] },
+    "pausedAt": { "type": ["string", "null"] },
+    "pausedDurationSec": { "type": "number" },
+    "stopAfter": { "type": ["string", "null"] },
+    "maxTokens": { "type": ["number", "null"] },
+    "workersRun": { "type": "number" },
+    "reviewTokens": { "type": ["number", "null"] },
+    "tokensSnapshot": {
+      "type": ["object", "null"],
+      "properties": {
+        "total": { "type": "number" },
+        "breakdown": {
+          "type": ["object", "null"],
+          "properties": {
+            "input": { "type": "number" },
+            "output": { "type": "number" },
+            "cacheRead": { "type": "number" }
+          }
+        }
+      }
+    },
+    "message": { "type": "string" },
+    "workers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "status"],
+        "properties": {
+          "name": { "type": "string" },
+          "stage": { "type": "string" },
+          "status": { "enum": ["running", "done", "failed"] },
+          "startedAt": { "type": "string" },
+          "endedAt": { "type": "string" }
+        }
+      }
+    },
+    "stageMetrics": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["stage", "status"],
+        "properties": {
+          "stage": { "type": "string" },
+          "status": { "type": "string" },
+          "startedAt": { "type": ["string", "null"] },
+          "endedAt": { "type": ["string", "null"] },
+          "finishedAt": { "type": ["string", "null"] },
+          "durationSec": { "type": ["number", "null"] },
+          "attempts": { "type": "number" }
+        }
+      }
+    },
+    "events": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "at": { "type": "string" },
+          "stage": { "type": "string" },
+          "message": { "type": "string" }
+        }
+      }
+    },
+    "issues": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "key": { "type": "string" },
+          "stage": { "type": "string" },
+          "severity": { "type": "string" },
+          "target": { "type": "string" },
+          "summary": { "type": "string" },
+          "status": { "type": "string" }
+        }
+      }
+    },
+    "proposal": { "type": ["object", "null"] },
+    "learnProposal": { "type": ["object", "null"], "description": "v1 alias for proposal" },
+    "summary": { "type": ["object", "null"] }
+  }
+}
