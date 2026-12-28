@@ -452,6 +452,10 @@
             <div id="metric-elapsed" class="metric-val">00:00</div>
             <div class="metric-lbl">Elapsed</div>
           </div>
+          <div id="metric-tokens-wrap" hidden>
+            <div id="metric-tokens" class="metric-val">-</div>
+            <div id="metric-tokens-lbl" class="metric-lbl">Tokens</div>
+          </div>
         </div>
       </section>
 
@@ -523,6 +527,9 @@
         meta: document.getElementById("status-meta"),
         done: document.getElementById("metric-done"),
         elapsed: document.getElementById("metric-elapsed"),
+        tokensWrap: document.getElementById("metric-tokens-wrap"),
+        tokens: document.getElementById("metric-tokens"),
+        tokensLbl: document.getElementById("metric-tokens-lbl"),
         topoPill: document.getElementById("topo-pill"),
         track: document.getElementById("rail-track"),
         fill: document.getElementById("rail-fill"),
@@ -724,20 +731,24 @@
           `<div class="kpi"><b>${esc(workersRun)}</b><span>Workers run</span></div>`,
         ];
 
-        const hasTokens = s && s.totalTokens != null;
-        if (hasTokens) {
-          kpis.push(`<div class="kpi"><b>${esc(fmtTokens(s.totalTokens))}</b><span>Total tokens</span></div>`);
+        const totalTokens = (s && s.totalTokens != null) ? s.totalTokens : (live && live.tokensSnapshot && live.tokensSnapshot.total != null ? live.tokensSnapshot.total : null);
+        const reviewTokens = (s && s.reviewTokens != null) ? s.reviewTokens : (live && live.reviewTokens != null ? live.reviewTokens : null);
+        const maxTokens = (s && s.maxTokens != null) ? s.maxTokens : (live && live.maxTokens != null ? live.maxTokens : null);
+        const tb = (s && s.tokenBreakdown) || (live && live.tokensSnapshot && live.tokensSnapshot.breakdown) || null;
+        const hasTb = Boolean(tb && (tb.input || tb.output || tb.cacheRead));
+        const uncached = hasTb ? Number(tb.input || 0) + Number(tb.output || 0) : null;
+
+        if (totalTokens != null) {
+          const totalTokLabel = hasTb ? `Total tok · ${fmtTokens(uncached)} uncached` : "Total tokens";
+          kpis.push(`<div class="kpi"><b>${esc(fmtTokens(totalTokens))}</b><span>${esc(totalTokLabel)}</span></div>`);
         }
-        const hasReview = s && s.reviewTokens != null;
-        if (hasReview) {
-          const budgetSub = s.maxTokens ? ` / ${(s.maxTokens / 1e6).toFixed(1)}M` : "";
-          kpis.push(`<div class="kpi"><b>${esc(fmtTokens(s.reviewTokens))}</b><span>Review tok${esc(budgetSub)}</span></div>`);
+        if (reviewTokens != null) {
+          const budgetSub = maxTokens ? ` / ${(maxTokens / 1e6).toFixed(1)}M` : "";
+          kpis.push(`<div class="kpi"><b>${esc(fmtTokens(reviewTokens))}</b><span>Review tok${esc(budgetSub)}</span></div>`);
         }
         els.summaryKpis.innerHTML = kpis.join("");
 
-        const tb = s && s.tokenBreakdown;
-        if (tb && (tb.input || tb.output || tb.cacheRead)) {
-          const uncached = Number(tb.input || 0) + Number(tb.output || 0);
+        if (hasTb) {
           const denom = uncached + Number(tb.cacheRead || 0);
           const uncachedPct = denom > 0 ? Math.round((uncached / denom) * 100) : 0;
           els.summaryTokenSub.textContent = `Uncached (in + out): ${fmtTokens(uncached)} (${uncachedPct}%) · Cache read: ${fmtTokens(tb.cacheRead)} (${100 - uncachedPct}%) · In: ${fmtTokens(tb.input)} · Out: ${fmtTokens(tb.output)}`;
@@ -855,6 +866,23 @@
         els.title.textContent = heading;
         els.msg.textContent = message;
         els.done.textContent = `${completedCount} / ${stages.length}`;
+        const liveSum = live && live.summary;
+        const bannerTok = (liveSum && liveSum.totalTokens != null) ? liveSum.totalTokens : (live && live.tokensSnapshot && live.tokensSnapshot.total != null ? live.tokensSnapshot.total : null);
+        const bannerTb = (liveSum && liveSum.tokenBreakdown) || (live && live.tokensSnapshot && live.tokensSnapshot.breakdown) || null;
+        if (bannerTok != null) {
+          els.tokensWrap.hidden = false;
+          els.tokens.textContent = fmtTokens(bannerTok);
+          if (bannerTb && (bannerTb.input || bannerTb.output || bannerTb.cacheRead)) {
+            const uncached = Number(bannerTb.input || 0) + Number(bannerTb.output || 0);
+            els.tokensLbl.textContent = `${fmtTokens(uncached)} uncached`;
+            els.tokensWrap.title = `Total: ${fmtTokens(bannerTok)} · In: ${fmtTokens(bannerTb.input)} · Out: ${fmtTokens(bannerTb.output)} · Cache read: ${fmtTokens(bannerTb.cacheRead)}`;
+          } else {
+            els.tokensLbl.textContent = "Tokens";
+            els.tokensWrap.title = `Total tokens: ${fmtTokens(bannerTok)}`;
+          }
+        } else {
+          els.tokensWrap.hidden = true;
+        }
         els.fill.style.transform = `scaleX(${stages.length ? completedCount / stages.length : 0})`;
         els.track.classList.toggle("active", visualState === "running");
         els.topoPill.textContent = snap.topology || "linear";

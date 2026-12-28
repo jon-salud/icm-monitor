@@ -76,6 +76,14 @@ emitter.stage_end("spec", "pass")
 emitter.event("Done!", status="completed")
 ```
 
+## Optional Token Usage Display
+
+Token metrics are completely optional so pipelines on runtimes or models without token reporting stay clean. When `live-status.json` includes token data (either inside `summary` or at the top level via `tokensSnapshot`, `reviewTokens`, and `maxTokens`, as emitted by Antigravity), `icm-monitor` automatically displays:
+- A live **Tokens** KPI in the status banner (with uncached count and `In / Out / Cache read` hover tooltip when `breakdown` is present).
+- Full **Total tokens**, **Review tokens / budget**, and uncached vs. cache-read breakdown inside the **Run Summary** modal, including on in-progress or paused runs where `summary` is still `null`.
+
+When token fields are omitted, both the banner KPI and Summary modal token rows stay hidden.
+
 ## Built For `RinDig/icm-architect`
 
 If you want to adopt ICM in a new or existing repo, check out [**RinDig/icm-architect**](https://github.com/RinDig/icm-architect). It turns messy folders or plain-English workflows into clean, auditable, agent-ready ICM workspaces using plain Markdown and folder structure as control flow.
