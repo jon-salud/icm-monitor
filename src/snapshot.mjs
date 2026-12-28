@@ -116,6 +116,14 @@ export function buildSnapshot(config, { pipelineId = "", targetId = "" } = {}) {
 
   const effectiveStages = pipeline.stages.length > 0 ? pipeline.stages : inferDynamicStages(rawLive);
   const { stageStates, checkDetails } = readStageVerdicts(config.repoRoot, target.stateDir, effectiveStages, pipeline.checks);
+  // In live-only/dynamic mode (no check files on disk), hydrate stage statuses from live.stageMetrics.
+  if (pipeline.stages.length === 0 && rawLive && Array.isArray(rawLive.stageMetrics)) {
+    for (const m of rawLive.stageMetrics) {
+      if (m?.stage && m?.status && stageStates[m.stage]?.status === "pending") {
+        stageStates[m.stage] = { ...stageStates[m.stage], status: m.status };
+      }
+    }
+  }
   const graphState = evaluateGraphState(effectiveStages, stageStates);
   const live = reconcileLiveStatus({
     pipeline,

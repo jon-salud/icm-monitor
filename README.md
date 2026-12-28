@@ -2,16 +2,31 @@
 
 Zero-dependency live monitor, DAG wave visualizer, static HTML exporter, and CLI/Python emitter for any **Interpretable Context Methodology (ICM)** repository.
 
+> **New to ICM?** Start with [**RinDig/icm-architect**](https://github.com/RinDig/icm-architect), the open-source agent skill that designs any process, idea, or repo into a clean ICM workspace (folder structure as agent architecture, plain Markdown state, and the cold-walk test). Once your workspace is built with `icm-architect`, point `icm-monitor` at it for zero-config live observability.
+
+## Screenshots
+
+### Parallel DAG Wave View (Dark Mode)
+![icm-monitor parallel DAG wave view in dark mode](docs/screenshots/dag-wave-dark.png)
+
+### Dependency Highlighting (Light Mode)
+Click or hover any stage card to highlight upstream dependencies in blue and downstream dependents in amber:
+![icm-monitor dependency highlighting in light mode](docs/screenshots/dag-wave-light.png)
+
+### Run Summary Modal (Dynamic / Linear Runs)
+![icm-monitor run summary modal on a completed run](docs/screenshots/linear-summary-dark.png)
+
 ## Why
 
 ICM repositories share a clean pattern: stage contracts, on-disk check verdicts, and optional live workflow events. `icm-monitor` works across **any** ICM pipeline shape:
 
-1. **Single-root linear** (`.pipeline/<stage>-check.md`)
-2. **Multi-target linear** (`courses/<id>/.pipeline/`, `features/<id>/.pipeline/`, etc.)
-3. **Parallel / branching DAG** (`dependsOn` rendered as topological wave columns with hover/click dependency highlighting)
-4. **Multi-pipeline monorepo** (multiple pipelines in one `icm-monitor.config.json`)
-5. **Custom verdict formats** (`prefix`, YAML `frontmatter`, or `json`)
-6. **Live-status-only** (dynamic stages inferred from `live-status.json`)
+1. **Canonical `icm-architect` Pipeline** (`stages/<NN_name>/output/check.md`)
+2. **Single-root linear** (`.pipeline/<stage>-check.md`)
+3. **Multi-target linear** (`courses/<id>/.pipeline/`, `features/<id>/.pipeline/`, etc.)
+4. **Parallel / branching DAG** (`dependsOn` rendered as topological wave columns with hover/click dependency highlighting)
+5. **Multi-pipeline monorepo** (multiple pipelines in one `icm-monitor.config.json`)
+6. **Custom verdict formats** (`prefix`, YAML `frontmatter`, or `json`)
+7. **Live-status-only** (dynamic stages inferred from `live-status.json`)
 
 ## Quickstart
 
@@ -61,7 +76,11 @@ emitter.stage_end("spec", "pass")
 emitter.event("Done!", status="completed")
 ```
 
-## Compatibility
+## Built For `RinDig/icm-architect`
+
+If you want to adopt ICM in a new or existing repo, check out [**RinDig/icm-architect**](https://github.com/RinDig/icm-architect). It turns messy folders or plain-English workflows into clean, auditable, agent-ready ICM workspaces using plain Markdown and folder structure as control flow.
+
+### Compatibility Matrix
 
 Validated against [`RinDig/icm-architect`](https://github.com/RinDig/icm-architect) (ICM paper `arXiv:2603.16021`):
 
@@ -72,7 +91,7 @@ Validated against [`RinDig/icm-architect`](https://github.com/RinDig/icm-archite
 | Validated commit | `8bc2f56` (`8bc2f5610d3843b3ffa31a142effe6b6337fef3c`, `2026-10-24`, PR #15) |
 | Entry file convention | `AGENTS.md` (with optional `@AGENTS.md` / `@./AGENTS.md` pointers) |
 | Stage verdict format | First line `pass` or `fail: <why>` (matches default `prefix` parser) |
-| Canonical pipeline layout | `stages/<NN_name>/output/check.md` (auto-discovered by Probe 3) |
+| Canonical pipeline layout | `stages/<NN_name>/output/check.md` (auto-discovered via Probe 3) |
 
 > Because `RinDig/icm-architect` does not yet publish versioned releases, future upstream changes may introduce breaking layout or verdict conventions. If your workspace diverges from the defaults above, declare custom `stagesDir`, `targets`, and `checks.pattern` in `icm-monitor.config.json`.
 
@@ -95,6 +114,9 @@ Try one:
 node bin/icm-monitor.mjs --root examples/parallel-dag --no-open
 ```
 
-## License
+## Community & License
 
-MIT
+- [Contributing](CONTRIBUTING.md)
+- [Security Policy](SECURITY.md)
+- [Code of Conduct](CODE_OF_CONDUCT.md)
+- [MIT License](LICENSE)
