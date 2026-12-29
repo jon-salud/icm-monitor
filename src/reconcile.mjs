@@ -21,6 +21,14 @@ export function normalizeLiveStatus(rawLive) {
   const live = structuredClone(rawLive);
   // Normalize v1 aliases to v2 canonical fields while keeping v1 keys intact.
   if (!live.targetId && live.slug) live.targetId = live.slug;
+  if (!live.currentStage && live.activeStage) live.currentStage = live.activeStage;
+  if (!Array.isArray(live.activeStages)) {
+    const single = live.activeStage || live.currentStage;
+    live.activeStages = single && live.status === "running" ? [single] : [];
+  }
+  if (!Array.isArray(live.workers) && Array.isArray(live.activeWorkers)) {
+    live.workers = live.activeWorkers;
+  }
   if (!live.proposal && live.learnProposal) live.proposal = live.learnProposal;
   if (live.summary && !live.summary.proposal && live.summary.learnProposal) {
     live.summary.proposal = live.summary.learnProposal;
@@ -77,6 +85,7 @@ export function reconcileLiveStatus({ pipeline, stateDir, stages, stageStates, g
 
     live.status = "completed";
     live.currentStage = terminalStage?.id || live.currentStage;
+    live.activeStages = [];
     live.pausedAt = null;
     live.pausedDurationSec = pausedSec;
     live.finishedAt = finishIso;
