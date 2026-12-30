@@ -3,9 +3,10 @@
  */
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
+import { archiveRunSnapshot } from "./history.mjs";
 
 function nowIso() {
-  return new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+  return new Date().toISOString();
 }
 
 function readState(filePath, defaults = {}) {
@@ -162,5 +163,14 @@ export function emitEvent({ file, action, stage = "", worker = "", status = "", 
 
   state.events = state.events.slice(-40);
   writeAtomic(abs, state);
-  return { path: abs, state };
+  let archived = null;
+  if (action === "finish") {
+    try {
+      archived = archiveRunSnapshot(dirname(abs), state, {
+        pipelineId: state.pipelineId || pipelineId,
+        targetId: state.targetId || targetId,
+      });
+    } catch {}
+  }
+  return { path: abs, state, archived };
 }

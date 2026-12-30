@@ -5,11 +5,12 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { discoverTargets } from "./discover.mjs";
 import { buildDependentsMap, computeWaves, evaluateGraphState } from "./graph.mjs";
+import { readRunHistory, summarizeHistoryTrends } from "./history.mjs";
 import { collectIssuesReport } from "./issues.mjs";
 import { inferDynamicStages, reconcileLiveStatus } from "./reconcile.mjs";
 import { readStageVerdicts } from "./verdicts.mjs";
 
-const IGNORED_DIRS = new Set([".git", "node_modules", ".gradle", ".kotlin", "build", "dist", ".wrangler", "__pycache__"]);
+const IGNORED_DIRS = new Set([".git", "node_modules", ".gradle", ".kotlin", "build", "dist", ".wrangler", "__pycache__", "history"]);
 
 function findLatestFile(dir, baseDir, ignoreNames, best = null) {
   if (!existsSync(dir)) return best;
@@ -106,6 +107,8 @@ export function buildSnapshot(config, { pipelineId = "", targetId = "" } = {}) {
       issues: [],
       proposal: null,
       proposalConfig: pipeline.proposal,
+      history: [],
+      historyTrends: summarizeHistoryTrends([]),
       latestFile: null,
       serverTime: new Date().toISOString(),
     };
@@ -142,6 +145,8 @@ export function buildSnapshot(config, { pipelineId = "", targetId = "" } = {}) {
     live,
   });
   const proposal = readProposal(target.stateDir, pipeline, live);
+  const history = readRunHistory(target.stateDir, { pipelineId: pipeline.id, targetId: target.id });
+  const historyTrends = summarizeHistoryTrends(history);
   const ignoreNames = new Set([pipeline.liveStatusFile || "live-status.json", `${pipeline.liveStatusFile || "live-status.json"}.tmp`]);
 
   return {
@@ -167,6 +172,8 @@ export function buildSnapshot(config, { pipelineId = "", targetId = "" } = {}) {
     issues,
     proposal,
     proposalConfig: pipeline.proposal,
+    history,
+    historyTrends,
     latestFile: findLatestFile(target.targetDir, target.targetDir, ignoreNames),
     serverTime: new Date().toISOString(),
   };

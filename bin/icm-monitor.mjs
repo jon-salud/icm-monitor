@@ -8,12 +8,13 @@
  *   icm-monitor emit <action> --file <live-status.json> [--stage <id>] [--worker <name>] [--status <s>] [--message <msg>] [--severity <sev>] [--target <t>]
  */
 import { spawn } from "node:child_process";
-import { writeFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 import { loadConfig, validateConfig } from "../src/config.mjs";
 import { autoDiscoverConfig } from "../src/discover.mjs";
 import { emitEvent } from "../src/emit.mjs";
 import { writeStaticExport } from "../src/export.mjs";
+import { archiveRunSnapshot } from "../src/history.mjs";
 import { createMonitorServer } from "../src/server.mjs";
 import { buildSnapshot } from "../src/snapshot.mjs";
 
@@ -54,7 +55,7 @@ Usage:
   icm-monitor init [--root <dir>] [--out icm-monitor.config.json]
   icm-monitor validate [--root <dir>] [--config <path>] [--json]
   icm-monitor emit <stage-start|stage-end|worker-start|worker-done|issue|event|finish> --file <path> [options]
-`);
+  icm-monitor archive --file <live-status.json> [--pipeline <id>] [--target <id>]`);
 }
 
 const args = parseArgs(process.argv.slice(2));
@@ -118,6 +119,30 @@ if (cmd === "emit") {
     process.exit(0);
   } catch (err) {
     console.error(`ERROR emit: ${err.message}`);
+    process.exit(1);
+  }
+}
+
+if (cmd === "archive") {
+  if (!args.file) {
+    console.error("Usage: icm-monitor archive --file <live-status.json> [--pipeline <id>] [--target <id>]");
+    process.exit(2);
+  }
+  const abs = resolve(String(args.file));
+  if (!existsSync(abs)) {
+    console.error(`ERROR archive: file not found: ${abs}`);
+    process.exit(1);
+  }
+  try {
+    const raw = JSON.parse(readFileSync(abs, "utf8"));
+    const out = archiveRunSnapshot(dirname(abs), raw, {
+      pipelineId: typeof args.pipeline === "string" ? args.pipeline : "",
+      targetId: typeof args.target === "string" ? args.target : "",
+    });
+    console.log(`OK archived -> ${out.path}`);
+    process.exit(0);
+  } catch (err) {
+    console.error(`ERROR archive: ${err.message}`);
     process.exit(1);
   }
 }

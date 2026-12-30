@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadConfig } from "./config.mjs";
+import { summarizeHistoryTrends } from "./history.mjs";
 import { renderIssuesReportHtml } from "./issues.mjs";
 import { buildPipelineList, buildSnapshot } from "./snapshot.mjs";
 
@@ -70,6 +71,26 @@ export function createMonitorServer({
       const cfg = getConfig();
       res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
       res.end(JSON.stringify({ title: cfg.title, pipelines: buildPipelineList(cfg) }));
+      return;
+    }
+
+    if (url.pathname === "/api/history") {
+      const cfg = getConfig();
+      const snap = buildSnapshot(cfg, {
+        pipelineId: url.searchParams.get("pipeline") || defaultPipeline,
+        targetId: url.searchParams.get("target") || url.searchParams.get("slug") || defaultTarget,
+      });
+      const limit = Number(url.searchParams.get("limit")) || 20;
+      const runs = (snap.history || []).slice(0, limit);
+      res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+      res.end(
+        JSON.stringify({
+          pipelineId: snap.selectedPipeline,
+          targetId: snap.selectedTarget || "default",
+          runs,
+          trends: summarizeHistoryTrends(runs),
+        })
+      );
       return;
     }
 

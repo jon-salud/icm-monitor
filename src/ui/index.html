@@ -414,6 +414,25 @@
       }
       .issues-link[hidden] { display: none; }
       .modal-foot { display: flex; justify-content: flex-end; padding: 12px 20px; border-top: 1px solid var(--border); }
+      .history-panel { margin-top: 16px; }
+      .history-panel[hidden] { display: none; }
+      .history-head { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+      .history-meta { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+      .history-wrap { overflow-x: auto; }
+      .history-table { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 12px; }
+      .history-table th, .history-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+      .history-table th { color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: 0.04em; }
+      .history-table tr:last-child td { border-bottom: 0; }
+      .history-table tr.is-latest td:first-child { font-weight: 600; color: var(--accent); }
+      .history-bar-cell { display: inline-flex; align-items: center; gap: 8px; }
+      .history-bar { display: inline-block; width: 64px; height: 6px; border-radius: 999px; background: var(--surface-2); overflow: hidden; border: 1px solid var(--border); }
+      .history-bar-fill { display: block; height: 100%; background: var(--accent); }
+      .delta-good { color: var(--accent); font-size: 10px; margin-left: 4px; }
+      .delta-bad { color: var(--err); font-size: 10px; margin-left: 4px; }
+      .delta-flat { color: var(--muted); font-size: 10px; margin-left: 4px; }
+      .outcome-tag { display: inline-block; padding: 1px 6px; border-radius: 3px; font-size: 10px; text-transform: uppercase; border: 1px solid var(--border); color: var(--accent); }
+      .outcome-tag.failed { color: var(--err); border-color: var(--err); }
+      .outcome-tag.paused { color: var(--warn); border-color: var(--warn); }
     </style>
   </head>
   <body>
@@ -483,6 +502,19 @@
         <div id="detail-title" class="section-label" style="margin-bottom:10px;">Stage Verdict Inspector</div>
         <pre id="detail-body" class="check-detail">Click any stage card above to inspect its check verdict file.</pre>
       </section>
+
+      <section id="history-panel" class="panel history-panel" hidden>
+        <div class="history-head">
+          <div class="section-label">Run History &amp; Comparison</div>
+          <div id="history-meta" class="history-meta"></div>
+        </div>
+        <div class="history-wrap">
+          <table class="history-table">
+            <thead id="history-thead"></thead>
+            <tbody id="history-tbody"></tbody>
+          </table>
+        </div>
+      </section>
     </div>
 
     <dialog id="summary-modal" aria-labelledby="summary-title">
@@ -538,6 +570,10 @@
         events: document.getElementById("event-list"),
         detailTitle: document.getElementById("detail-title"),
         detailBody: document.getElementById("detail-body"),
+        historyPanel: document.getElementById("history-panel"),
+        historyMeta: document.getElementById("history-meta"),
+        historyThead: document.getElementById("history-thead"),
+        historyTbody: document.getElementById("history-tbody"),
         motionBtn: document.getElementById("motion-toggle"),
         themeBtn: document.getElementById("theme-toggle"),
         summaryBtn: document.getElementById("summary-btn"),
@@ -724,8 +760,11 @@
         const total = (snap && snap.stages && snap.stages.length) || 0;
         const workersRun = s ? s.workersRun : ((live && live.workers && live.workers.length) || 0);
 
+        const tr = snap && snap.historyTrends;
+        const durDelta = (tr && tr.deltas && tr.deltas.activeDurationSec != null) ? fmtDelta(tr.deltas.activeDurationSec, (v) => fmtDur(Math.abs(v) * 1000)) : "";
+        const tokDelta = (tr && tr.deltas && tr.deltas.totalTokens != null) ? fmtDelta(tr.deltas.totalTokens, (v) => fmtTokens(Math.abs(v))) : "";
         const kpis = [
-          `<div class="kpi"><b>${esc(fmtDur(buildSec * 1000))}</b><span>Active time</span></div>`,
+          `<div class="kpi"><b>${esc(fmtDur(buildSec * 1000))}</b><span>Active time${durDelta}</span></div>`,
           `<div class="kpi"><b>${esc(fmtDur(pausedSec * 1000))}</b><span>Paused</span></div>`,
           `<div class="kpi"><b>${esc(passed)} / ${esc(total)}</b><span>Stages passed</span></div>`,
           `<div class="kpi"><b>${esc(workersRun)}</b><span>Workers run</span></div>`,
@@ -740,7 +779,7 @@
 
         if (totalTokens != null) {
           const totalTokLabel = hasTb ? `Total tok · ${fmtTokens(uncached)} uncached` : "Total tokens";
-          kpis.push(`<div class="kpi"><b>${esc(fmtTokens(totalTokens))}</b><span>${esc(totalTokLabel)}</span></div>`);
+          kpis.push(`<div class="kpi"><b>${esc(fmtTokens(totalTokens))}</b><span>${esc(totalTokLabel)}${tokDelta}</span></div>`);
         }
         if (reviewTokens != null) {
           const budgetSub = maxTokens ? ` / ${(maxTokens / 1e6).toFixed(1)}M` : "";
@@ -952,6 +991,7 @@
         }
 
         renderDetails();
+        renderHistory(snap);
         syncIssuesLinks(snap);
         tickClock();
 
@@ -963,6 +1003,71 @@
             if (!els.summaryModal.open) els.summaryModal.showModal();
           }
         }
+      }
+
+      function fmtDelta(val, fmtAbs) {
+        if (val == null || !Number.isFinite(val)) return "";
+        if (val === 0) return `<span class="delta-flat">(=)</span>`;
+        const cls = val < 0 ? "delta-good" : "delta-bad";
+        const sign = val > 0 ? "+" : "-";
+        return `<span class="${cls}">${sign}${esc(fmtAbs(val))}</span>`;
+      }
+
+      function renderHistory(snap) {
+        const runs = (snap && Array.isArray(snap.history)) ? snap.history : [];
+        const trends = (snap && snap.historyTrends) || { count: 0, hasTokens: false, averages: {} };
+        if (!runs.length) {
+          els.historyPanel.hidden = true;
+          return;
+        }
+        els.historyPanel.hidden = false;
+        const showTokens = Boolean(trends.hasTokens);
+        const maxDur = Math.max(1, ...runs.map((r) => Number(r.activeDurationSec || 0)));
+        const avg = trends.averages || {};
+        const avgParts = [`${runs.length} run${runs.length === 1 ? "" : "s"}`];
+        if (avg.activeDurationSec != null) avgParts.push(`Avg ${fmtDur(avg.activeDurationSec * 1000)}`);
+        if (avg.retryCount != null) avgParts.push(`${avg.retryCount} retries avg`);
+        if (showTokens && avg.totalTokens != null) avgParts.push(`${fmtTokens(avg.totalTokens)} tok avg`);
+        els.historyMeta.textContent = avgParts.join(" · ");
+
+        els.historyThead.innerHTML = `<tr>
+          <th>Finished</th>
+          <th>Outcome</th>
+          <th>Active</th>
+          <th>Retries</th>
+          <th>Stages</th>
+          <th>Workers</th>
+          ${showTokens ? "<th>Tokens</th>" : ""}
+        </tr>`;
+
+        els.historyTbody.innerHTML = runs.map((r, idx) => {
+          const prev = runs[idx + 1] || null;
+          const ts = (r.finishedAt || r.startedAt || "").slice(0, 16).replace("T", " ") || r.runId || "-";
+          const oc = r.outcome || "completed";
+          const ocCls = oc === "failed" ? "failed" : oc === "paused" ? "paused" : "";
+          const dur = Number(r.activeDurationSec || 0);
+          const barPct = Math.max(4, Math.round((dur / maxDur) * 100));
+          const durD = prev && prev.activeDurationSec != null ? fmtDelta(dur - Number(prev.activeDurationSec), (v) => fmtDur(Math.abs(v) * 1000)) : "";
+          const retries = Number(r.retryCount || 0);
+          const retD = prev && prev.retryCount != null ? fmtDelta(retries - Number(prev.retryCount), (v) => String(Math.abs(v))) : "";
+          const tokCell = showTokens
+            ? (() => {
+                if (r.totalTokens == null) return `<td>-</td>`;
+                const tokD = prev && prev.totalTokens != null ? fmtDelta(Number(r.totalTokens) - Number(prev.totalTokens), (v) => fmtTokens(Math.abs(v))) : "";
+                const sub = r.uncachedTokens != null ? ` <span class="delta-flat">(${esc(fmtTokens(r.uncachedTokens))} uncached)</span>` : "";
+                return `<td>${esc(fmtTokens(r.totalTokens))}${sub}${tokD}</td>`;
+              })()
+            : "";
+          return `<tr class="${idx === 0 ? "is-latest" : ""}">
+            <td>${esc(ts)}${idx === 0 ? " · latest" : ""}</td>
+            <td><span class="outcome-tag ${ocCls}">${esc(oc)}</span></td>
+            <td><span class="history-bar-cell"><span class="history-bar"><span class="history-bar-fill" style="width:${barPct}%"></span></span>${esc(fmtDur(dur * 1000))}${durD}</span></td>
+            <td>${esc(retries)}${retD}</td>
+            <td>${esc(r.completedStagesCount ?? 0)} / ${esc(r.totalStages ?? 0)}</td>
+            <td>${esc(r.workersRun ?? 0)}</td>
+            ${tokCell}
+          </tr>`;
+        }).join("");
       }
 
       function tickClock() {

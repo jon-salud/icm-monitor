@@ -18,6 +18,7 @@
     "./verdicts": "./src/verdicts.mjs",
     "./reconcile": "./src/reconcile.mjs",
     "./issues": "./src/issues.mjs",
+    "./history": "./src/history.mjs",
     "./export": "./src/export.mjs"
   },
   "files": [

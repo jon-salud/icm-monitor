@@ -7,6 +7,7 @@ import { loadConfig, validateConfig } from "../src/config.mjs";
 import { autoDiscoverConfig } from "../src/discover.mjs";
 import { emitEvent } from "../src/emit.mjs";
 import { renderStaticExportHtml } from "../src/export.mjs";
+import { archiveRunSnapshot, buildHistoryEntry, readRunHistory, summarizeHistoryTrends } from "../src/history.mjs";
 import { computeWaves, evaluateGraphState, normalizeStages, validateGraph } from "../src/graph.mjs";
 import { collectIssuesReport, renderIssuesReportHtml, trimWords } from "../src/issues.mjs";
 import { reconcileLiveStatus } from "../src/reconcile.mjs";
@@ -145,6 +146,108 @@ test("issues: trims words, deduplicates, and renders HTML report", () => {
     assert.equal(items.length, 1);
     const html = renderIssuesReportHtml({ title: "Demo", pipelineId: "p1", targetId: "demo", issues: items });
     assert.match(html, /Fixed typo/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("history: archives snapshots, infers retries, computes cross-run trends, and integrates with emit/snapshot/export", () => {
+  const dir = mkdtempSync(join(tmpdir(), "icm-history-test-"));
+  try {
+    const stateDir = join(dir, ".pipeline");
+    mkdirSync(stateDir, { recursive: true });
+
+    const run1 = {
+      schemaVersion: 2,
+      pipelineId: "explainer",
+      targetId: "default",
+      status: "completed",
+      startedAt: "2026-12-29T10:00:00Z",
+      finishedAt: "2026-12-29T10:05:00Z",
+      workersRun: 3,
+      workers: [
+        { name: "script-writer", status: "done" },
+        { name: "fixer-script-1", status: "done" },
+      ],
+      stageMetrics: [
+        { stage: "research", status: "pass", durationSec: 120 },
+        { stage: "script", status: "pass", durationSec: 180 },
+      ],
+      tokensSnapshot: {
+        total: 100000,
+        breakdown: { input: 30000, output: 10000, cacheRead: 60000 },
+      },
+    };
+    const run2 = {
+      schemaVersion: 2,
+      pipelineId: "explainer",
+      targetId: "default",
+      status: "completed",
+      startedAt: "2026-12-30T10:00:00Z",
+      finishedAt: "2026-12-30T10:03:00Z",
+      workersRun: 2,
+      workers: [{ name: "script-writer", status: "done" }],
+      stageMetrics: [
+        { stage: "research", status: "pass", durationSec: 90 },
+        { stage: "script", status: "pass", durationSec: 90 },
+      ],
+      tokensSnapshot: {
+        total: 80000,
+        breakdown: { input: 20000, output: 8000, cacheRead: 52000 },
+      },
+    };
+
+    const entry1 = buildHistoryEntry(run1);
+    assert.equal(entry1.activeDurationSec, 300);
+    assert.equal(entry1.retryCount, 1);
+    assert.equal(entry1.totalTokens, 100000);
+    assert.equal(entry1.uncachedTokens, 40000);
+    assert.deepEqual(entry1.stageDurations, { research: 120, script: 180 });
+
+    archiveRunSnapshot(stateDir, run1);
+    archiveRunSnapshot(stateDir, run1); // idempotent duplicate
+    archiveRunSnapshot(stateDir, run2);
+
+    const runs = readRunHistory(stateDir, { pipelineId: "explainer", targetId: "default" });
+    assert.equal(runs.length, 2);
+    assert.equal(runs[0].finishedAt, "2026-12-30T10:03:00Z");
+
+    // P1: distinct runs finished in the exact same second do not overwrite each other
+    const sameSecA = { ...run2, finishedAt: "2026-12-30T11:00:00Z", workersRun: 2 };
+    const sameSecB = { ...run2, finishedAt: "2026-12-30T11:00:00Z", workersRun: 4 };
+    archiveRunSnapshot(stateDir, sameSecA);
+    archiveRunSnapshot(stateDir, sameSecB);
+    const afterSameSec = readRunHistory(stateDir, { pipelineId: "explainer", targetId: "default" });
+    assert.equal(afterSameSec.length, 4);
+
+    // P2: pipelines sharing a stateDir are isolated by pipelineId
+    archiveRunSnapshot(stateDir, { ...run2, pipelineId: "shortform", finishedAt: "2026-12-30T12:00:00Z" });
+    assert.equal(readRunHistory(stateDir, { pipelineId: "shortform", targetId: "default" }).length, 1);
+    assert.equal(readRunHistory(stateDir, { pipelineId: "explainer", targetId: "default" }).length, 4);
+
+    const trends = summarizeHistoryTrends(runs);
+    assert.equal(trends.count, 2);
+    assert.equal(trends.hasTokens, true);
+    assert.equal(trends.deltas.activeDurationSec, -120);
+    assert.equal(trends.deltas.retryCount, -1);
+    assert.equal(trends.deltas.totalTokens, -20000);
+    assert.equal(trends.deltas.uncachedTokens, -12000);
+    assert.equal(trends.averages.activeDurationSec, 240);
+
+    // emit finish auto-archives under <stateDir>/history/
+    const liveFile = join(stateDir, "live-status.json");
+    emitEvent({ file: liveFile, action: "stage-start", stage: "build" });
+    emitEvent({ file: liveFile, action: "stage-end", stage: "build", status: "pass" });
+    const finished = emitEvent({ file: liveFile, action: "finish", status: "completed", message: "All good." });
+    assert.ok(finished.archived && finished.archived.path.includes("history"));
+
+    const cfg = loadConfig(dir);
+    const snap = buildSnapshot(cfg);
+    assert.equal(snap.history.length, 1);
+    assert.equal(snap.history[0].pipelineId, "default");
+    const html = renderStaticExportHtml(snap);
+    assert.match(html, /history-panel/);
+    assert.match(html, /"historyTrends"/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
