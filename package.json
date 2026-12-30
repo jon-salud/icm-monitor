@@ -19,6 +19,7 @@
     "./reconcile": "./src/reconcile.mjs",
     "./issues": "./src/issues.mjs",
     "./history": "./src/history.mjs",
+    "./watch": "./src/watch.mjs",
     "./export": "./src/export.mjs"
   },
   "files": [

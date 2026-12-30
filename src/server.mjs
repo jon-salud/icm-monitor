@@ -5,14 +5,25 @@ import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { discoverTargets } from "./discover.mjs";
 import { loadConfig } from "./config.mjs";
 import { summarizeHistoryTrends } from "./history.mjs";
 import { renderIssuesReportHtml } from "./issues.mjs";
 import { buildPipelineList, buildSnapshot } from "./snapshot.mjs";
+import { createTargetWatcher, DEFAULT_DEBOUNCE_MS, DEFAULT_POLL_INTERVAL_MS } from "./watch.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const uiPath = join(__dirname, "ui", "index.html");
 const VERSION = "1.0.0";
+
+function resolveWatchDirs(cfg, { pipelineId, targetId }) {
+  const pipeline = cfg.pipelines.find((p) => p.id === pipelineId) || cfg.pipelines[0];
+  if (!pipeline) return [];
+  const targets = discoverTargets(cfg.repoRoot, pipeline.targets);
+  const target = targets.find((t) => t.id === targetId) || targets[targets.length - 1] || null;
+  if (!target) return [];
+  return [target.stateDir, target.targetDir].filter(Boolean);
+}
 
 export function createMonitorServer({
   repoRoot,
@@ -21,6 +32,10 @@ export function createMonitorServer({
   defaultTarget = "",
   port = 4173,
   host = "127.0.0.1",
+  useWatch = true,
+  debounceMs = DEFAULT_DEBOUNCE_MS,
+  pollIntervalMs = DEFAULT_POLL_INTERVAL_MS,
+  watchFn = undefined,
 } = {}) {
   const getConfig = () => loadConfig(repoRoot, configPath);
 
@@ -132,12 +147,24 @@ export function createMonitorServer({
         }
       };
 
+      let watchDirs = [];
+      try {
+        watchDirs = resolveWatchDirs(getConfig(), { pipelineId, targetId });
+      } catch {}
+
+      const watcher = createTargetWatcher({
+        dirs: watchDirs,
+        onChange: sendState,
+        debounceMs,
+        pollIntervalMs,
+        useWatch,
+        ...(watchFn ? { watchFn } : {}),
+      });
       sendState();
-      const pollTimer = setInterval(sendState, 1500);
       const pingTimer = setInterval(() => res.write(`: ping ${Date.now()}\n\n`), 10000);
 
       req.on("close", () => {
-        clearInterval(pollTimer);
+        watcher.close();
         clearInterval(pingTimer);
       });
       return;

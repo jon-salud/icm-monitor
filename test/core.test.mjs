@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import http from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -11,8 +13,10 @@ import { archiveRunSnapshot, buildHistoryEntry, readRunHistory, summarizeHistory
 import { computeWaves, evaluateGraphState, normalizeStages, validateGraph } from "../src/graph.mjs";
 import { collectIssuesReport, renderIssuesReportHtml, trimWords } from "../src/issues.mjs";
 import { reconcileLiveStatus } from "../src/reconcile.mjs";
+import { createMonitorServer } from "../src/server.mjs";
 import { buildSnapshot } from "../src/snapshot.mjs";
 import { parseVerdictText } from "../src/verdicts.mjs";
+import { createTargetWatcher, dedupeWatchRoots, shouldIgnoreWatchPath } from "../src/watch.mjs";
 
 const examplesDir = new URL("../examples", import.meta.url).pathname;
 
@@ -248,6 +252,187 @@ test("history: archives snapshots, infers retries, computes cross-run trends, an
     const html = renderStaticExportHtml(snap);
     assert.match(html, /history-panel/);
     assert.match(html, /"historyTrends"/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+const delay = (ms) => new Promise((r) => setTimeout(r, ms));
+
+test("watch: filters noisy paths, deduplicates roots, debounces bursts, and falls back on errors", async () => {
+  assert.equal(shouldIgnoreWatchPath("live-status.json.tmp"), true);
+  assert.equal(shouldIgnoreWatchPath("history/run-1.json"), false);
+  assert.equal(shouldIgnoreWatchPath("node_modules/pkg/index.js"), true);
+  assert.equal(shouldIgnoreWatchPath("stages/01_research/output/check.md"), false);
+  assert.equal(shouldIgnoreWatchPath("live-status.json"), false);
+
+  const dir = mkdtempSync(join(tmpdir(), "icm-watch-"));
+  try {
+    const sub = join(dir, ".pipeline");
+    mkdirSync(sub, { recursive: true });
+    assert.deepEqual(dedupeWatchRoots([dir, sub, join(dir, "missing")]), [dir]);
+
+    // Debounce burst + ignore noisy files
+    let listener = null;
+    let fakeClosed = false;
+    const fakeWatch = (_root, _opts, cb) => {
+      listener = cb;
+      const emitter = new EventEmitter();
+      emitter.close = () => {
+        fakeClosed = true;
+      };
+      return emitter;
+    };
+    let calls = 0;
+    const w = createTargetWatcher({
+      dirs: [dir],
+      onChange: () => {
+        calls++;
+      },
+      debounceMs: 30,
+      pollIntervalMs: 500,
+      watchFn: fakeWatch,
+    });
+    assert.equal(w.mode, "watch");
+    listener("change", "live-status.json.tmp");
+    listener("change", "node_modules/pkg/index.js");
+    await delay(60);
+    assert.equal(calls, 0);
+
+    listener("change", "history/run.json");
+    await delay(60);
+    assert.equal(calls, 1);
+
+    listener("change", "live-status.json");
+    listener("rename", "live-status.json");
+    listener("change", "01_research/output/check.md");
+    await delay(60);
+    assert.equal(calls, 2);
+    w.close();
+    assert.equal(fakeClosed, true);
+
+    // Fallback when watchFn throws
+    let fallbackReason = null;
+    let pollCalls = 0;
+    const wThrow = createTargetWatcher({
+      dirs: [dir],
+      onChange: () => {
+        pollCalls++;
+      },
+      pollIntervalMs: 30,
+      watchFn: () => {
+        throw new Error("recursive unsupported");
+      },
+      onFallback: (err) => {
+        fallbackReason = err.message;
+      },
+    });
+    assert.equal(wThrow.mode, "poll");
+    assert.match(fallbackReason, /recursive unsupported/);
+    await delay(80);
+    assert.ok(pollCalls >= 1);
+    wThrow.close();
+
+    // Fallback when watcher emits an error event
+    let emitterRef = null;
+    const wErr = createTargetWatcher({
+      dirs: [dir],
+      onChange: () => {},
+      pollIntervalMs: 50,
+      watchFn: () => {
+        emitterRef = new EventEmitter();
+        emitterRef.close = () => {};
+        return emitterRef;
+      },
+    });
+    assert.equal(wErr.mode, "watch");
+    emitterRef.emit("error", new Error("ENOSPC"));
+    assert.equal(wErr.mode, "poll");
+    wErr.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("server: /api/events pushes live updates via fs.watch and polling fallback", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "icm-sse-"));
+  const stagesDir = join(dir, "stages", "01_research", "output");
+  mkdirSync(stagesDir, { recursive: true });
+  writeFileSync(join(dir, "AGENTS.md"), "# SSE Demo\n");
+  writeFileSync(join(dir, "stages", "01_research", "CONTEXT.md"), "# 01_research\n");
+  const checkFile = join(stagesDir, "check.md");
+  const liveFile = join(dir, "stages", "live-status.json");
+
+  const runSseCheck = async ({ watchFn }) => {
+    const server = createMonitorServer({
+      repoRoot: dir,
+      port: 0,
+      debounceMs: 30,
+      pollIntervalMs: 50,
+      ...(watchFn ? { watchFn } : {}),
+    });
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address();
+    const events = [];
+    let req = null;
+
+    try {
+      await new Promise((resolve, reject) => {
+        req = http.get({ host: "127.0.0.1", port, path: "/api/events" }, (res) => {
+          let buf = "";
+          res.setEncoding("utf8");
+          res.on("data", (chunk) => {
+            buf += chunk;
+            const parts = buf.split("\n\n");
+            buf = parts.pop() || "";
+            for (const part of parts) {
+              const line = part.split("\n").find((l) => l.startsWith("data: "));
+              if (line) {
+                events.push(JSON.parse(line.slice(6)));
+              }
+            }
+          });
+          resolve();
+        });
+        req.on("error", (err) => {
+          if (err.code !== "ECONNRESET") reject(err);
+        });
+      });
+
+      const waitForEvent = async (predicate, timeoutMs = 2000) => {
+        const start = Date.now();
+        while (Date.now() - start < timeoutMs) {
+          if (events.some(predicate)) return;
+          await delay(20);
+        }
+        throw new Error(`Timed out waiting for SSE event (got ${events.length} events)`);
+      };
+
+      await waitForEvent((e) => e.pipeline?.stages?.["01_research"]?.status === "pending");
+
+      // Atomic live-status.json rename via emitEvent
+      emitEvent({ file: liveFile, action: "stage-start", stage: "01_research" });
+      await waitForEvent((e) => e.live?.currentStage === "01_research" || e.live?.status === "running");
+
+      // Verdict file change
+      writeFileSync(checkFile, "pass: verified\n");
+      await waitForEvent((e) => e.pipeline?.stages?.["01_research"]?.status === "pass");
+    } finally {
+      req?.destroy();
+      await new Promise((resolve) => server.close(resolve));
+    }
+  };
+
+  try {
+    await runSseCheck({});
+    // Reset and verify automatic fallback to polling when watch throws
+    rmSync(checkFile, { force: true });
+    rmSync(liveFile, { force: true });
+    await runSseCheck({
+      watchFn: () => {
+        throw new Error("no recursive watch");
+      },
+    });
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
