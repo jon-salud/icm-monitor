@@ -964,6 +964,9 @@
           const uncachedPct = denom > 0 ? Math.round((uncached / denom) * 100) : 0;
           els.summaryTokenSub.textContent = `Uncached (in + out): ${fmtTokens(uncached)} (${uncachedPct}%) · Cache read: ${fmtTokens(tb.cacheRead)} (${100 - uncachedPct}%) · In: ${fmtTokens(tb.input)} · Out: ${fmtTokens(tb.output)}`;
           els.summaryTokenSub.hidden = false;
+        } else if (totalTokens == null && reviewTokens == null) {
+          els.summaryTokenSub.textContent = "Token telemetry: not reported by this pipeline runner.";
+          els.summaryTokenSub.hidden = false;
         } else {
           els.summaryTokenSub.hidden = true;
         }

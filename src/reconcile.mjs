@@ -33,6 +33,9 @@ export function normalizeLiveStatus(rawLive) {
   if (live.summary && !live.summary.proposal && live.summary.learnProposal) {
     live.summary.proposal = live.summary.learnProposal;
   }
+  if ((!Array.isArray(live.stageMetrics) || live.stageMetrics.length === 0) && Array.isArray(live.summary?.stageMetrics) && live.summary.stageMetrics.length > 0) {
+    live.stageMetrics = structuredClone(live.summary.stageMetrics);
+  }
   return live;
 }
 
@@ -92,7 +95,9 @@ export function reconcileLiveStatus({ pipeline, stateDir, stages, stageStates, g
     live.updatedAt = finishIso;
     live.message = `All ${stages.length} stage${stages.length === 1 ? "" : "s"} passed.`;
 
-    const metrics = Array.isArray(live.stageMetrics) ? live.stageMetrics : [];
+    const metrics = Array.isArray(live.stageMetrics) && live.stageMetrics.length > 0
+      ? live.stageMetrics
+      : (Array.isArray(live.summary?.stageMetrics) ? structuredClone(live.summary.stageMetrics) : []);
     if (terminalStage && !metrics.some((m) => m.stage === terminalStage.id)) {
       metrics.push({
         stage: terminalStage.id,
@@ -120,6 +125,7 @@ export function reconcileLiveStatus({ pipeline, stateDir, stages, stageStates, g
         outcome: "completed",
         pausedDurationSec: pausedSec,
         totalDurationSec,
+        activeDurationSec: Math.max(0, totalDurationSec - pausedSec),
         completedStagesCount: graphState.completedStages.length,
         nextAction: `All ${stages.length} stages passed.`,
         stageMetrics: live.stageMetrics,

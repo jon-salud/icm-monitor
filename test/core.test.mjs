@@ -118,6 +118,84 @@ test("reconcile: supports v1 slug/learnProposal aliases and generic terminal com
   assert.equal(live.status, "completed");
 });
 
+test("reconcile: preserves summary.stageMetrics when top-level stageMetrics is absent", () => {
+  const stages = normalizeStages(
+    [{ id: "01_brief" }, { id: "04_audio" }, { id: "08_package", terminal: true }],
+    "linear"
+  );
+  const stageStates = {
+    "01_brief": { status: "pass" },
+    "04_audio": { status: "pass" },
+    "08_package": { status: "pass" },
+  };
+  const live = reconcileLiveStatus({
+    pipeline: { checks: { pattern: "{stage}-check.md" } },
+    stateDir: "/nonexistent",
+    stages,
+    stageStates,
+    graphState: evaluateGraphState(stages, stageStates),
+    rawLive: {
+      version: 2,
+      targetId: "demo",
+      status: "running",
+      startedAt: new Date(Date.now() - 120_000).toISOString(),
+      pausedDurationSec: 20,
+      summary: {
+        outcome: "completed",
+        totalDurationSec: 90,
+        pausedDurationSec: 20,
+        activeDurationSec: 70,
+        stageMetrics: [
+          { stage: "01_brief", status: "pass", durationSec: 12 },
+          { stage: "04_audio", status: "pass", durationSec: 40 },
+          { stage: "08_package", status: "pass", durationSec: 5 },
+        ],
+      },
+    },
+  });
+  assert.equal(live.status, "completed");
+  assert.equal(live.stageMetrics.length, 3);
+  assert.deepEqual(
+    live.summary.stageMetrics.map((m) => [m.stage, m.durationSec]),
+    [
+      ["01_brief", 12],
+      ["04_audio", 40],
+      ["08_package", 5],
+    ]
+  );
+  assert.equal(live.summary.activeDurationSec, live.summary.totalDurationSec - live.summary.pausedDurationSec);
+});
+
+test("emit: records token breakdown, reviewTokens, and maxTokens into summary and history", () => {
+  const dir = mkdtempSync(join(tmpdir(), "icm-emit-tokens-"));
+  const file = join(dir, "live-status.json");
+  try {
+    emitEvent({ file, action: "stage-start", stage: "build", pipelineId: "demo", targetId: "t1" });
+    emitEvent({
+      file,
+      action: "tokens",
+      inputTokens: 1200,
+      outputTokens: 300,
+      cacheReadTokens: 500,
+      reviewTokens: 250,
+      maxTokens: 100000,
+    });
+    emitEvent({ file, action: "stage-end", stage: "build", status: "pass" });
+    const out = emitEvent({ file, action: "finish", status: "completed", pipelineId: "demo", targetId: "t1" });
+    assert.equal(out.state.summary.totalTokens, 2000);
+    assert.deepEqual(out.state.summary.tokenBreakdown, { input: 1200, output: 300, cacheRead: 500 });
+    assert.equal(out.state.summary.reviewTokens, 250);
+    assert.equal(out.state.summary.maxTokens, 100000);
+    const history = readRunHistory(dir, { pipelineId: "demo", targetId: "t1" });
+    assert.equal(history.length, 1);
+    assert.equal(history[0].totalTokens, 2000);
+    assert.equal(history[0].uncachedTokens, 1500);
+    assert.equal(history[0].reviewTokens, 250);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("emit & export: writes atomic live-status.json and offline HTML snapshot", () => {
   const dir = mkdtempSync(join(tmpdir(), "icm-mon-test-"));
   try {

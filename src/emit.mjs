@@ -56,7 +56,51 @@ function elapsedSec(startIso, endIso) {
   return Math.max(0, Math.round((e - s) / 1000));
 }
 
-export function emitEvent({ file, action, stage = "", worker = "", status = "", message = "", severity = "error", target = "", pipelineId = "default", targetId = "default" }) {
+function toNonNegInt(value) {
+  if (value === undefined || value === null || value === "") return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? Math.max(0, Math.round(n)) : null;
+}
+
+function applyTokenOptions(state, opts = {}) {
+  const input = toNonNegInt(opts.inputTokens);
+  const output = toNonNegInt(opts.outputTokens);
+  const cacheRead = toNonNegInt(opts.cacheReadTokens);
+  const explicitTotal = toNonNegInt(opts.tokens);
+  const hasBreakdown = input !== null || output !== null || cacheRead !== null;
+  if (explicitTotal !== null || hasBreakdown) {
+    const breakdown = hasBreakdown
+      ? { input: input ?? 0, output: output ?? 0, cacheRead: cacheRead ?? 0 }
+      : (state.tokensSnapshot?.breakdown || null);
+    const total = explicitTotal !== null
+      ? explicitTotal
+      : (breakdown ? breakdown.input + breakdown.output + breakdown.cacheRead : 0);
+    state.tokensSnapshot = { total, breakdown };
+  }
+  const reviewTokens = toNonNegInt(opts.reviewTokens);
+  if (reviewTokens !== null) state.reviewTokens = reviewTokens;
+  const maxTokens = toNonNegInt(opts.maxTokens);
+  if (maxTokens !== null) state.maxTokens = maxTokens;
+}
+
+export function emitEvent({
+  file,
+  action,
+  stage = "",
+  worker = "",
+  status = "",
+  message = "",
+  severity = "error",
+  target = "",
+  pipelineId = "default",
+  targetId = "default",
+  tokens = null,
+  inputTokens = null,
+  outputTokens = null,
+  cacheReadTokens = null,
+  reviewTokens = null,
+  maxTokens = null,
+}) {
   const abs = resolve(file);
   const state = readState(abs, { pipelineId, targetId });
   const now = nowIso();
@@ -66,6 +110,7 @@ export function emitEvent({ file, action, stage = "", worker = "", status = "", 
   if (!state.stageMetrics) state.stageMetrics = [];
   if (!state.events) state.events = [];
   if (!state.issues) state.issues = [];
+  applyTokenOptions(state, { tokens, inputTokens, outputTokens, cacheReadTokens, reviewTokens, maxTokens });
 
   switch (action) {
     case "stage-start": {
@@ -133,6 +178,12 @@ export function emitEvent({ file, action, stage = "", worker = "", status = "", 
       state.events.push({ at: now, stage: stage || state.currentStage || "", message });
       break;
     }
+    case "tokens": {
+      if (state.tokensSnapshot == null && state.reviewTokens == null && state.maxTokens == null) {
+        throw new Error("At least one token option is required for tokens action");
+      }
+      break;
+    }
     case "finish": {
       const outcome = status || "completed";
       state.status = outcome;
@@ -151,6 +202,10 @@ export function emitEvent({ file, action, stage = "", worker = "", status = "", 
         completedStagesCount: state.stageMetrics.filter((m) => ["pass", "warn", "prior", "skipped"].includes(m.status)).length,
         totalStages: state.stageMetrics.length,
         workersRun: Number(state.workersRun || 0),
+        totalTokens: state.tokensSnapshot?.total ?? null,
+        tokenBreakdown: state.tokensSnapshot?.breakdown ?? null,
+        reviewTokens: state.reviewTokens ?? null,
+        maxTokens: state.maxTokens ?? null,
         issuesFixedCount: state.issues.filter((i) => i.status === "fixed").length,
         nextAction: msg,
         stageMetrics: state.stageMetrics,
@@ -158,7 +213,7 @@ export function emitEvent({ file, action, stage = "", worker = "", status = "", 
       break;
     }
     default:
-      throw new Error(`Unknown emit action "${action}". Expected: stage-start, stage-end, worker-start, worker-done, issue, event, finish.`);
+      throw new Error(`Unknown emit action "${action}". Expected: stage-start, stage-end, worker-start, worker-done, issue, event, tokens, finish.`);
   }
 
   state.events = state.events.slice(-40);

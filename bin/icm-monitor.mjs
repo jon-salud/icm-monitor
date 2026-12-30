@@ -114,6 +114,12 @@ if (cmd === "emit") {
       target: typeof args.target === "string" ? args.target : "",
       pipelineId: typeof args.pipeline === "string" ? args.pipeline : "default",
       targetId: typeof args.target === "string" ? args.target : "default",
+      tokens: args.tokens ?? null,
+      inputTokens: args["input-tokens"] ?? null,
+      outputTokens: args["output-tokens"] ?? null,
+      cacheReadTokens: args["cache-read-tokens"] ?? null,
+      reviewTokens: args["review-tokens"] ?? null,
+      maxTokens: args["max-tokens"] ?? null,
     });
     console.log(`OK ${action} -> ${out.path}`);
     process.exit(0);
