@@ -437,3 +437,16 @@ test("server: /api/events pushes live updates via fs.watch and polling fallback"
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("ui export: includes SVG Bezier DAG overlay hooks and edge toggle", () => {
+  const cfg = loadConfig(join(examplesDir, "parallel-dag"));
+  const snap = buildSnapshot(cfg);
+  const html = renderStaticExportHtml(snap);
+  assert.match(html, /class:\s*"dag-edges"/);
+  assert.match(html, /id="edge-toggle"/);
+  assert.match(html, /function drawDagEdges\(\)/);
+  assert.match(html, /ResizeObserver/);
+  assert.match(html, /dag-arrow-/);
+  const waveColBlock = html.match(/\.wave-col\s*\{[^}]*\}/)?.[0] || "";
+  assert.doesNotMatch(waveColBlock, /z-index\s*:/);
+});
